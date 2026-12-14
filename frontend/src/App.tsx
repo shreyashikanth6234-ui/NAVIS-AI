@@ -27,6 +27,7 @@ import {
 } from './services/api';
 
 import LocationMap from './LocationMap';
+import { buildSosMessage, openSmsComposer } from './utils/sosSms';
 
 interface User {
   id: number;
@@ -86,6 +87,10 @@ export default function App() {
   const [page, setPage] = useState('Overview');
   const [loc, setLoc] = useState<Loc | null>(null);
   const [demo, setDemo] = useState(false);
+  const [emergencyContact, setEmergencyContact] = useState(
+    () => localStorage.getItem('navis_emergency_contact') || ''
+  );
+  const [sosSmsMessage, setSosSmsMessage] = useState('');
 
   // NAVIGATION STATE
   const [destinationQuery, setDestinationQuery] = useState('');
@@ -600,7 +605,7 @@ function stopVoiceNavigation() {
   async function sos() {
     if (
       !confirm(
-        'Create an SOS event in the NAVIS demo dashboard? This does NOT contact emergency services.'
+        'Create an SOS event in NAVIS and prepare an emergency SMS? You must send the SMS yourself.'
       )
     ) return;
 
@@ -614,12 +619,41 @@ function stopVoiceNavigation() {
       });
 
       await load();
-      alert('SOS dashboard event created. No external notification was sent.');
+
+      const message = buildSosMessage(
+        user?.name || 'NAVIS user',
+        loc?.latitude,
+        loc?.longitude
+      );
+
+      setSosSmsMessage(message);
+
+      alert(
+        'NAVIS emergency event created. Your SMS is ready to review and send.'
+      );
     } catch (e: any) {
       setError(e.message);
     }
   }
 
+  function openSosSms() {
+    try {
+      openSmsComposer(emergencyContact, sosSmsMessage);
+    } catch (e: any) {
+      setError(e.message);
+    }
+  }
+
+  async function copySosMessage() {
+    if (!sosSmsMessage) return;
+
+    try {
+      await navigator.clipboard.writeText(sosSmsMessage);
+      alert('Message copied. Send it to your emergency contact.');
+    } catch {
+      setError('Clipboard unavailable. Select and copy the message manually.');
+    }
+  }
   async function useBrowserGps() {
     if (!navigator.geolocation) {
       setError('Browser location is unavailable.');
@@ -1440,13 +1474,71 @@ function stopVoiceNavigation() {
               <h2>Emergency assistance</h2>
 
               <p>
-                Creates a local dashboard SOS event only.
-                It will not call emergency services or send SMS/email.
+                Creates a NAVIS emergency event and prepares an SMS
+                for your emergency contact. You must confirm sending
+                in your messaging application.
               </p>
+
+              <label htmlFor="navis-emergency-contact">
+                Emergency contact mobile number
+              </label>
+
+              <input
+                id="navis-emergency-contact"
+                type="tel"
+                value={emergencyContact}
+                placeholder="e.g. +919876543210"
+                onChange={(e) => {
+                  setEmergencyContact(e.target.value);
+                  localStorage.setItem(
+                    'navis_emergency_contact',
+                    e.target.value
+                  );
+                }}
+                style={{
+                  width: '100%',
+                  padding: '12px',
+                  margin: '10px 0',
+                  boxSizing: 'border-box',
+                }}
+              />
 
               <button className="danger" onClick={sos}>
                 Trigger SOS event
               </button>
+
+              {sosSmsMessage && (
+                <div style={{ marginTop: '16px' }}>
+                  <h3>Emergency SMS ready</h3>
+
+                  <textarea
+                    readOnly
+                    value={sosSmsMessage}
+                    rows={8}
+                    style={{ width: '100%', boxSizing: 'border-box' }}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={openSosSms}
+                    style={{ margin: '8px 8px 8px 0' }}
+                  >
+                    Open SMS app (Mobile)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={copySosMessage}
+                  >
+                    Copy Message (Laptop)
+                  </button>
+
+                  <p>
+                    SMS is prepared, not sent. Confirm sending
+                    in your messaging application.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="panel">
