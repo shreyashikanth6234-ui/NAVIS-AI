@@ -1,4 +1,3 @@
-
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
@@ -14,7 +13,6 @@ import {
   Send,
   LogOut,
   Compass,
-  CheckCircle2,
   AlertTriangle,
   UserRound,
 } from 'lucide-react';
@@ -87,6 +85,7 @@ export default function App() {
   const [page, setPage] = useState('Overview');
   const [loc, setLoc] = useState<Loc | null>(null);
   const [demo, setDemo] = useState(false);
+
   const [emergencyContact, setEmergencyContact] = useState(
     () => localStorage.getItem('navis_emergency_contact') || ''
   );
@@ -101,20 +100,24 @@ export default function App() {
   // WALKING ROUTE STATE
   const [routeData, setRouteData] = useState<NavigationRoute | null>(null);
   const [routeBusy, setRouteBusy] = useState(false);
-// VOICE NAVIGATION STATE
-const [voiceNavigationActive, setVoiceNavigationActive] = useState(false);
-const voiceRunRef = useRef(false);
-// LIVE NAVIGATION DASHBOARD
-const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
-const [routeProgressPercent, setRouteProgressPercent] = useState(0);
-const [navigationStatus, setNavigationStatus] = useState('Inactive');
-const [currentStepDisplay, setCurrentStepDisplay] = useState(0);
-// LIVE GPS NAVIGATION REFERENCES
-const gpsWatchIdRef = useRef<number | null>(null);
-const lastAnnouncedStepRef = useRef(-1);
-const offRouteCountRef = useRef(0);
-const currentNavigationStepRef = useRef(0);
-const routeProgressRef = useRef(0);
+
+  // VOICE NAVIGATION STATE
+  const [voiceNavigationActive, setVoiceNavigationActive] = useState(false);
+  const voiceRunRef = useRef(false);
+
+  // LIVE NAVIGATION DASHBOARD
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const [routeProgressPercent, setRouteProgressPercent] = useState(0);
+  const [navigationStatus, setNavigationStatus] = useState('Inactive');
+  const [currentStepDisplay, setCurrentStepDisplay] = useState(0);
+
+  // LIVE GPS NAVIGATION REFERENCES
+  const gpsWatchIdRef = useRef<number | null>(null);
+  const lastAnnouncedStepRef = useRef(-1);
+  const offRouteCountRef = useRef(0);
+  const currentNavigationStepRef = useRef(0);
+  const routeProgressRef = useRef(0);
+
   const [chat, setChat] = useState<{ role: string; text: string }[]>([
     {
       role: 'assistant',
@@ -183,49 +186,42 @@ const routeProgressRef = useRef(0);
   }
 
   // WALKING ROUTE
-  
-async function getWalkingRoute() {
-  if (!loc || !destination) {
-    setError('Get your current GPS location and select a destination first.');
-    return;
-  }
-
-  setRouteBusy(true);
-
-  // Stop any previous voice navigation before calculating a new route.
-  stopVoiceNavigation();
-
-  setRouteData(null);
-  setError('');
-
-  try {
-    const params = new URLSearchParams({
-      origin_lat: String(loc.latitude),
-      origin_lon: String(loc.longitude),
-      destination_lat: String(destination.latitude),
-      destination_lon: String(destination.longitude),
-    });
-
-    const data: NavigationRoute = await request(
-      `/api/navigation/route?${params.toString()}`
-    );
-
-    if (!data.geometry || data.geometry.length === 0) {
-      throw new Error('The routing service returned no route geometry.');
+  async function getWalkingRoute() {
+    if (!loc || !destination) {
+      setError('Get your current GPS location and select a destination first.');
+      return;
     }
 
-    setRouteData(data);
+    setRouteBusy(true);
+    stopVoiceNavigation();
+    setRouteData(null);
+    setError('');
 
-  } catch (e: any) {
-    setError(`Walking route failed: ${e.message}`);
+    try {
+      const params = new URLSearchParams({
+        origin_lat: String(loc.latitude),
+        origin_lon: String(loc.longitude),
+        destination_lat: String(destination.latitude),
+        destination_lon: String(destination.longitude),
+      });
 
-  } finally {
-    setRouteBusy(false);
+      const data: NavigationRoute = await request(
+        `/api/navigation/route?${params.toString()}`
+      );
+
+      if (!data.geometry || data.geometry.length === 0) {
+        throw new Error('The routing service returned no route geometry.');
+      }
+
+      setRouteData(data);
+    } catch (e: any) {
+      setError(`Walking route failed: ${e.message}`);
+    } finally {
+      setRouteBusy(false);
+    }
   }
-}
 
-
-
+  // AUTHENTICATION
   async function auth() {
     setBusy(true);
     setError('');
@@ -253,6 +249,7 @@ async function getWalkingRoute() {
     }
   }
 
+  // SIMULATION
   async function simStart() {
     try {
       const d = await request('/api/simulation/start', {
@@ -268,6 +265,7 @@ async function getWalkingRoute() {
     }
   }
 
+  // ASSISTANT MESSAGE
   async function send() {
     if (!msg.trim()) return;
 
@@ -300,297 +298,304 @@ async function getWalkingRoute() {
       setBusy(false);
     }
   }
-// START SPOKEN WALKING NAVIGATION
 
-// LIVE GPS-TRIGGERED WALKING NAVIGATION
-function startVoiceNavigation() {
-  if (
-    !routeData ||
-    !routeData.steps ||
-    routeData.steps.length === 0 ||
-    !routeData.geometry ||
-    routeData.geometry.length < 2 ||
-    !destination
-  ) {
-    setError('A valid walking route is required.');
-    return;
-  }
+  // START LIVE GPS VOICE NAVIGATION
+  function startVoiceNavigation() {
+    if (
+      !routeData ||
+      !routeData.steps ||
+      routeData.steps.length === 0 ||
+      !routeData.geometry ||
+      routeData.geometry.length < 2 ||
+      !destination
+    ) {
+      setError('A valid walking route is required.');
+      return;
+    }
 
-  if (!('speechSynthesis' in window)) {
-    setError('Your browser does not support voice navigation.');
-    return;
-  }
+    if (!('speechSynthesis' in window)) {
+      setError('Your browser does not support voice navigation.');
+      return;
+    }
 
-  if (!navigator.geolocation) {
-    setError('GPS is unavailable in this browser.');
-    return;
-  }
+    if (!navigator.geolocation) {
+      setError('GPS is unavailable in this browser.');
+      return;
+    }
 
-  // Stop any previous navigation session.
-  stopVoiceNavigation();
+    stopVoiceNavigation();
 
-  const steps = routeData.steps;
-  const geometry = routeData.geometry;
+    const steps = routeData.steps;
+    const geometry = routeData.geometry;
 
-  // Calculate distance between two GPS coordinates.
-  function distanceBetween(
-    lat1: number,
-    lon1: number,
-    lat2: number,
-    lon2: number
-  ) {
-    const R = 6371000;
-    const rad = (v: number) => (v * Math.PI) / 180;
+    function distanceBetween(
+      lat1: number,
+      lon1: number,
+      lat2: number,
+      lon2: number
+    ) {
+      const R = 6371000;
+      const rad = (v: number) => (v * Math.PI) / 180;
 
-    const dLat = rad(lat2 - lat1);
-    const dLon = rad(lon2 - lon1);
+      const dLat = rad(lat2 - lat1);
+      const dLon = rad(lon2 - lon1);
 
-    const a =
-      Math.sin(dLat / 2) ** 2 +
-      Math.cos(rad(lat1)) *
-        Math.cos(rad(lat2)) *
-        Math.sin(dLon / 2) ** 2;
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(rad(lat1)) *
+          Math.cos(rad(lat2)) *
+          Math.sin(dLon / 2) ** 2;
 
-    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  }
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
 
-  // Calculate cumulative distance along the route geometry.
-  const cumulativeDistances = [0];
+    const cumulativeDistances = [0];
 
-  for (let i = 1; i < geometry.length; i++) {
-    const d = distanceBetween(
-      geometry[i - 1][0],
-      geometry[i - 1][1],
-      geometry[i][0],
-      geometry[i][1]
-    );
-
-    cumulativeDistances.push(
-      cumulativeDistances[i - 1] + d
-    );
-  }
-
-  const geometryLength =
-    cumulativeDistances[cumulativeDistances.length - 1];
-
-  const stepsLength = steps.reduce(
-    (total, step) => total + Math.max(0, step.distance_m),
-    0
-  );
-
-  const scale =
-    stepsLength > 0 ? geometryLength / stepsLength : 1;
-
-  const stepEnds: number[] = [];
-  let stepTotal = 0;
-
-  for (const step of steps) {
-    stepTotal += Math.max(0, step.distance_m) * scale;
-    stepEnds.push(stepTotal);
-  }
-
-  // Reset navigation progress.
-  currentNavigationStepRef.current = 0;
-  lastAnnouncedStepRef.current = -1;
-  offRouteCountRef.current = 0;
-  routeProgressRef.current = 0;
-
-  voiceRunRef.current = true;
-  setVoiceNavigationActive(true);
-  setGpsAccuracy(null);
-setRouteProgressPercent(0);
-setNavigationStatus('Checking GPS');
-setCurrentStepDisplay(0);
-  setError('');
-
-  function announce(text: string, onEnd?: () => void) {
-    if (!voiceRunRef.current) return;
-
-    window.speechSynthesis.cancel();
-
-    const utterance = new SpeechSynthesisUtterance(text);
-
-    utterance.lang =
-      language === 'hi'
-        ? 'hi-IN'
-        : language === 'bn'
-          ? 'bn-IN'
-          : 'en-IN';
-
-    utterance.rate = 0.9;
-    utterance.onend = () => {
-      if (voiceRunRef.current && onEnd) {
-        onEnd();
-      }
-    };
-
-    window.speechSynthesis.speak(utterance);
-  }
-
-  announce('Live GPS navigation started. Follow the planned route.');
-
-  // Start continuous GPS tracking.
-  gpsWatchIdRef.current = navigator.geolocation.watchPosition(
-    (position) => {
-      if (!voiceRunRef.current) return;
-
-      const lat = position.coords.latitude;
-      const lon = position.coords.longitude;
-      const accuracy = position.coords.accuracy;
-setGpsAccuracy(accuracy);
-      // Update the live location on the map.
-      setLoc({
-        latitude: lat,
-        longitude: lon,
-        accuracy,
-        mode: 'real',
-        timestamp: new Date().toISOString(),
-        source: 'browser',
-      });
-
-      setDemo(false);
-
-      // Find the nearest point on the planned route.
-      let nearestIndex = 0;
-      let nearestDistance = Infinity;
-
-      for (let i = 0; i < geometry.length; i++) {
-        const d = distanceBetween(
-          lat,
-          lon,
-          geometry[i][0],
-          geometry[i][1]
-        );
-
-        if (d < nearestDistance) {
-          nearestDistance = d;
-          nearestIndex = i;
-        }
-      }
-
-      const progress = cumulativeDistances[nearestIndex];
-      routeProgressRef.current = progress;
-      setRouteProgressPercent(
-  geometryLength > 0
-    ? Math.min(100, Math.max(0, (progress / geometryLength) * 100))
-    : 0
-);
-
-      // Check whether the user has moved away from the route.
-      const offRouteThreshold = Math.max(45, accuracy * 1.5);
-
-      if (nearestDistance > offRouteThreshold) {
-        offRouteCountRef.current++;
-
-        if (offRouteCountRef.current === 3) {
-          announce(
-            'You appear to be away from the planned route. Please stop somewhere safe and check your surroundings.'
-          );
-        }
-      } else {
-        offRouteCountRef.current = 0;
-      }
-            // Update live route status.
-      if (accuracy > 50) {
-        setNavigationStatus('GPS uncertain');
-      } else if (offRouteCountRef.current >= 3) {
-        setNavigationStatus('Off route');
-      } else if (offRouteCountRef.current > 0) {
-        setNavigationStatus('Checking route');
-      } else {
-        setNavigationStatus('On route');
-      }
-
-      // Check arrival at the destination.
-      const destinationDistance = distanceBetween(
-        lat,
-        lon,
-        destination.latitude,
-        destination.longitude
+    for (let i = 1; i < geometry.length; i++) {
+      const d = distanceBetween(
+        geometry[i - 1][0],
+        geometry[i - 1][1],
+        geometry[i][0],
+        geometry[i][1]
       );
 
-      if (
-        destinationDistance <= 25 &&
-        accuracy <= 40 &&
-        lastAnnouncedStepRef.current !== -2
-      ) {
-        lastAnnouncedStepRef.current = -2;
+      cumulativeDistances.push(cumulativeDistances[i - 1] + d);
+    }
 
-        announce(
-          'You have arrived at your destination.',
-          () => stopVoiceNavigation()
-        );
+    const geometryLength =
+      cumulativeDistances[cumulativeDistances.length - 1];
 
-        return;
-      }
+    const stepsLength = steps.reduce(
+      (total, step) => total + Math.max(0, step.distance_m),
+      0
+    );
 
-      // Do not announce turns while GPS indicates off-route.
-      if (offRouteCountRef.current >= 3) return;
+    const scale =
+      stepsLength > 0 ? geometryLength / stepsLength : 1;
 
-      // Check the next navigation instruction.
-      const stepIndex = currentNavigationStepRef.current;
-            setCurrentStepDisplay(stepIndex);
+    const stepEnds: number[] = [];
+    let stepTotal = 0;
 
-      if (stepIndex >= steps.length) return;
+    for (const step of steps) {
+      stepTotal += Math.max(0, step.distance_m) * scale;
+      stepEnds.push(stepTotal);
+    }
 
-      const stepEnd = stepEnds[stepIndex];
-      const remaining = Math.max(0, stepEnd - progress);
+    currentNavigationStepRef.current = 0;
+    lastAnnouncedStepRef.current = -1;
+    offRouteCountRef.current = 0;
+    routeProgressRef.current = 0;
 
-      // Announce an instruction once when it is approaching.
-      if (
-        remaining <= 120 &&
-        lastAnnouncedStepRef.current !== stepIndex
-      ) {
-        lastAnnouncedStepRef.current = stepIndex;
+    voiceRunRef.current = true;
+    setVoiceNavigationActive(true);
+    setGpsAccuracy(null);
+    setRouteProgressPercent(0);
+    setNavigationStatus('Checking GPS');
+    setCurrentStepDisplay(0);
+    setError('');
 
-        const distanceText =
-          remaining >= 1000
-            ? `${(remaining / 1000).toFixed(1)} kilometres`
-            : `${Math.round(remaining)} metres`;
-
-        announce(
-          `In ${distanceText}, ${steps[stepIndex].instruction}`
-        );
-      }
-
-      // Advance after passing the current maneuver.
-            if (progress >= stepEnd + 5) {
-        currentNavigationStepRef.current++;
-        setCurrentStepDisplay(currentNavigationStepRef.current);
-      }
-    },
-    (gpsError) => {
+    function announce(text: string, onEnd?: () => void) {
       if (!voiceRunRef.current) return;
 
-      setError(`GPS tracking error: ${gpsError.message}`);
-      stopVoiceNavigation();
-    },
-    {
-      enableHighAccuracy: true,
-      maximumAge: 1000,
-      timeout: 15000,
+      window.speechSynthesis.cancel();
+
+      const utterance = new SpeechSynthesisUtterance(text);
+
+      utterance.lang =
+        language === 'hi'
+          ? 'hi-IN'
+          : language === 'bn'
+            ? 'bn-IN'
+            : 'en-IN';
+
+      utterance.rate = 0.9;
+
+      utterance.onend = () => {
+        if (voiceRunRef.current && onEnd) {
+          onEnd();
+        }
+      };
+
+      window.speechSynthesis.speak(utterance);
     }
-  );
-}
 
+    announce('Live GPS navigation started. Follow the planned route.');
 
-// STOP SPOKEN NAVIGATION
-function stopVoiceNavigation() {
-  voiceRunRef.current = false;
+    gpsWatchIdRef.current = navigator.geolocation.watchPosition(
+      (position) => {
+        if (!voiceRunRef.current) return;
 
-  if (gpsWatchIdRef.current !== null) {
-    navigator.geolocation.clearWatch(gpsWatchIdRef.current);
-    gpsWatchIdRef.current = null;
+        const lat = position.coords.latitude;
+        const lon = position.coords.longitude;
+        const accuracy = position.coords.accuracy;
+
+        setGpsAccuracy(accuracy);
+
+        setLoc({
+          latitude: lat,
+          longitude: lon,
+          accuracy,
+          mode: 'real',
+          timestamp: new Date().toISOString(),
+          source: 'browser',
+        });
+
+        setDemo(false);
+
+        let nearestIndex = 0;
+        let nearestDistance = Infinity;
+
+        for (let i = 0; i < geometry.length; i++) {
+          const d = distanceBetween(
+            lat,
+            lon,
+            geometry[i][0],
+            geometry[i][1]
+          );
+
+          if (d < nearestDistance) {
+            nearestDistance = d;
+            nearestIndex = i;
+          }
+        }
+
+        const progress = cumulativeDistances[nearestIndex];
+        routeProgressRef.current = progress;
+
+        setRouteProgressPercent(
+          geometryLength > 0
+            ? Math.min(100, Math.max(0, (progress / geometryLength) * 100))
+            : 0
+        );
+
+        const offRouteThreshold = Math.max(45, accuracy * 1.5);
+
+        if (nearestDistance > offRouteThreshold) {
+          offRouteCountRef.current++;
+
+          if (offRouteCountRef.current === 3) {
+            announce(
+              'You appear to be away from the planned route. Please stop somewhere safe and check your surroundings.'
+            );
+          }
+        } else {
+          offRouteCountRef.current = 0;
+        }
+
+        if (accuracy > 50) {
+          setNavigationStatus('GPS uncertain');
+        } else if (offRouteCountRef.current >= 3) {
+          setNavigationStatus('Off route');
+        } else if (offRouteCountRef.current > 0) {
+          setNavigationStatus('Checking route');
+        } else {
+          setNavigationStatus('On route');
+        }
+
+        const destinationDistance = distanceBetween(
+          lat,
+          lon,
+          destination.latitude,
+          destination.longitude
+        );
+
+        if (
+          destinationDistance <= 25 &&
+          accuracy <= 40 &&
+          lastAnnouncedStepRef.current !== -2
+        ) {
+          lastAnnouncedStepRef.current = -2;
+
+          announce(
+            'You have arrived at your destination.',
+            () => stopVoiceNavigation()
+          );
+
+          return;
+        }
+
+        if (offRouteCountRef.current >= 3) return;
+
+        const stepIndex = currentNavigationStepRef.current;
+        setCurrentStepDisplay(stepIndex);
+
+        if (stepIndex >= steps.length) return;
+
+        const stepEnd = stepEnds[stepIndex];
+        const remaining = Math.max(0, stepEnd - progress);
+
+        if (
+          remaining <= 120 &&
+          lastAnnouncedStepRef.current !== stepIndex
+        ) {
+          lastAnnouncedStepRef.current = stepIndex;
+
+          const distanceText =
+            remaining >= 1000
+              ? `${(remaining / 1000).toFixed(1)} kilometres`
+              : `${Math.round(remaining)} metres`;
+
+          announce(
+            `In ${distanceText}, ${steps[stepIndex].instruction}`
+          );
+        }
+
+        if (progress >= stepEnd + 5) {
+          currentNavigationStepRef.current++;
+          setCurrentStepDisplay(currentNavigationStepRef.current);
+        }
+      },
+      (gpsError) => {
+        if (!voiceRunRef.current) return;
+
+        setError(`GPS tracking error: ${gpsError.message}`);
+        stopVoiceNavigation();
+      },
+      {
+        enableHighAccuracy: true,
+        maximumAge: 1000,
+        timeout: 15000,
+      }
+    );
   }
 
-  window.speechSynthesis.cancel();
-  setVoiceNavigationActive(false);
-}
+  // STOP VOICE NAVIGATION
+  function stopVoiceNavigation() {
+    voiceRunRef.current = false;
+
+    if (gpsWatchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(gpsWatchIdRef.current);
+      gpsWatchIdRef.current = null;
+    }
+
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+
+    setVoiceNavigationActive(false);
+  }
+
+  // STOP GPS TRACKING WHEN APP COMPONENT UNMOUNTS
+  useEffect(() => {
+    return () => {
+      voiceRunRef.current = false;
+
+      if (gpsWatchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(gpsWatchIdRef.current);
+      }
+
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
   function speak(text: string) {
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
 
       const utter = new SpeechSynthesisUtterance(text);
+
       utter.lang =
         language === 'hi'
           ? 'hi-IN'
@@ -602,6 +607,7 @@ function stopVoiceNavigation() {
     }
   }
 
+  // EMERGENCY SOS
   async function sos() {
     if (
       !confirm(
@@ -636,6 +642,7 @@ function stopVoiceNavigation() {
     }
   }
 
+  // OPEN SMS APPLICATION
   function openSosSms() {
     try {
       openSmsComposer(emergencyContact, sosSmsMessage);
@@ -644,6 +651,7 @@ function stopVoiceNavigation() {
     }
   }
 
+  // COPY SMS MESSAGE
   async function copySosMessage() {
     if (!sosSmsMessage) return;
 
@@ -654,6 +662,8 @@ function stopVoiceNavigation() {
       setError('Clipboard unavailable. Select and copy the message manually.');
     }
   }
+
+  // BROWSER GPS
   async function useBrowserGps() {
     if (!navigator.geolocation) {
       setError('Browser location is unavailable.');
@@ -691,6 +701,7 @@ function stopVoiceNavigation() {
     );
   }
 
+  // AUTHENTICATION SCREEN
   if (!token || !user) {
     return (
       <div className="auth-shell">
@@ -759,7 +770,7 @@ function stopVoiceNavigation() {
             onClick={auth}
           >
             {busy
-              ? 'Please wait�'
+              ? 'Please wait...'
               : authMode === 'login'
                 ? 'Sign in'
                 : 'Register'}
@@ -787,6 +798,7 @@ function stopVoiceNavigation() {
     );
   }
 
+  // MAIN APPLICATION
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -876,17 +888,18 @@ function stopVoiceNavigation() {
             {error}
 
             <button onClick={() => setError('')}>
-              �
+              ×
             </button>
           </div>
         )}
 
+        {/* OVERVIEW */}
         {page === 'Overview' && (
           <>
             <section className="hero">
               <div>
                 <div className="eyebrow light">
-                  NAVIS � SAFETY & ORIENTATION
+                  NAVIS - SAFETY & ORIENTATION
                 </div>
 
                 <h2>
@@ -925,7 +938,7 @@ function stopVoiceNavigation() {
                 }
                 detail={
                   loc
-                    ? `Accuracy �${Math.round(loc.accuracy)} m`
+                    ? `Accuracy ±${Math.round(loc.accuracy)} m`
                     : 'Start simulation or allow GPS'
                 }
                 icon={<MapPin />}
@@ -1001,6 +1014,7 @@ function stopVoiceNavigation() {
           </>
         )}
 
+        {/* LIVE LOCATION */}
         {page === 'Live Location' && (
           <div className="content-grid">
             <div className="panel map-panel">
@@ -1012,7 +1026,6 @@ function stopVoiceNavigation() {
                 </span>
               </div>
 
-              {/* DESTINATION SEARCH */}
               <div className="navigation-search">
                 <h3>Where do you want to go?</h3>
 
@@ -1092,77 +1105,78 @@ function stopVoiceNavigation() {
 
                 {routeData && (
                   <div className="notice">
-                   <h3>Walking route ready</h3>
+                    <h3>Walking route ready</h3>
 
-<div className="action-grid">
-  <button
-    className="primary"
-    onClick={startVoiceNavigation}
-    disabled={
-      voiceNavigationActive ||
-      !routeData.steps ||
-      routeData.steps.length === 0
-    }
-  >
-    <Play size={18} />
-    {voiceNavigationActive
-      ? 'Voice navigation active...'
-      : 'Start Voice Navigation'}
-  </button>
+                    <div className="action-grid">
+                      <button
+                        className="primary"
+                        onClick={startVoiceNavigation}
+                        disabled={
+                          voiceNavigationActive ||
+                          !routeData.steps ||
+                          routeData.steps.length === 0
+                        }
+                      >
+                        <Play size={18} />
+                        {voiceNavigationActive
+                          ? 'Voice navigation active...'
+                          : 'Start Voice Navigation'}
+                      </button>
 
-  <button
-    className="secondary"
-    onClick={stopVoiceNavigation}
-    disabled={!voiceNavigationActive}
-  >
-    <Square size={18} />
-    Stop Voice
-  </button>
-</div>
-{voiceNavigationActive && (
-  <div className="notice">
-    <h3>Live Navigation Dashboard</h3>
+                      <button
+                        className="secondary"
+                        onClick={stopVoiceNavigation}
+                        disabled={!voiceNavigationActive}
+                      >
+                        <Square size={18} />
+                        Stop Voice
+                      </button>
+                    </div>
 
-    <p>
-      <strong>GPS Accuracy:</strong>{' '}
-      {gpsAccuracy === null
-        ? 'Acquiring GPS...'
-        : `±${Math.round(gpsAccuracy)} metres`}
-    </p>
+                    {voiceNavigationActive && (
+                      <div className="notice">
+                        <h3>Live Navigation Dashboard</h3>
 
-    <p>
-      <strong>Route Status:</strong> {navigationStatus}
-    </p>
+                        <p>
+                          <strong>GPS Accuracy:</strong>{' '}
+                          {gpsAccuracy === null
+                            ? 'Acquiring GPS...'
+                            : `±${Math.round(gpsAccuracy)} metres`}
+                        </p>
 
-    <p>
-      <strong>Route Progress:</strong>{' '}
-      {Math.round(routeProgressPercent)}%
-    </p>
+                        <p>
+                          <strong>Route Status:</strong> {navigationStatus}
+                        </p>
 
-    <progress
-      value={routeProgressPercent}
-      max={100}
-      style={{ width: '100%', height: '12px' }}
-    />
+                        <p>
+                          <strong>Route Progress:</strong>{' '}
+                          {Math.round(routeProgressPercent)}%
+                        </p>
 
-    <p>
-      <strong>Current Instruction:</strong>{' '}
-      {currentStepDisplay >= routeData.steps.length
-        ? 'Final segment'
-        : routeData.steps[currentStepDisplay]?.instruction ||
-          'Waiting for GPS...'}
-    </p>
-  </div>
-)}
-<p className="tiny">
-  Voice language: {
-    language === 'hi'
-      ? 'Hindi'
-      : language === 'bn'
-        ? 'Bengali'
-        : 'English'
-  }
-</p>
+                        <progress
+                          value={routeProgressPercent}
+                          max={100}
+                          style={{ width: '100%', height: '12px' }}
+                        />
+
+                        <p>
+                          <strong>Current Instruction:</strong>{' '}
+                          {currentStepDisplay >= routeData.steps.length
+                            ? 'Final segment'
+                            : routeData.steps[currentStepDisplay]?.instruction ||
+                              'Waiting for GPS...'}
+                        </p>
+                      </div>
+                    )}
+
+                    <p className="tiny">
+                      Voice language:{' '}
+                      {language === 'hi'
+                        ? 'Hindi'
+                        : language === 'bn'
+                          ? 'Bengali'
+                          : 'English'}
+                    </p>
 
                     <p>
                       <strong>Distance:</strong>{' '}
@@ -1176,9 +1190,7 @@ function stopVoiceNavigation() {
                       {Math.round(routeData.duration_min)} minutes
                     </p>
 
-                    <button
-                      onClick={() => setRouteData(null)}
-                    >
+                    <button onClick={() => setRouteData(null)}>
                       Clear route
                     </button>
 
@@ -1205,7 +1217,6 @@ function stopVoiceNavigation() {
                 )}
               </div>
 
-              {/* EMBEDDED OPENSTREETMAP */}
               <LocationMap
                 loc={loc}
                 destination={destination}
@@ -1235,44 +1246,22 @@ function stopVoiceNavigation() {
 
               {loc ? (
                 <>
-                  <Info
-                    label="Latitude"
-                    value={loc.latitude}
-                  />
-
-                  <Info
-                    label="Longitude"
-                    value={loc.longitude}
-                  />
-
-                  <Info
-                    label="Accuracy"
-                    value={`${loc.accuracy} m`}
-                  />
-
-                  <Info
-                    label="Source"
-                    value={loc.source}
-                  />
-
-                  <Info
-                    label="Mode"
-                    value={loc.mode}
-                  />
-
+                  <Info label="Latitude" value={loc.latitude} />
+                  <Info label="Longitude" value={loc.longitude} />
+                  <Info label="Accuracy" value={`${loc.accuracy} m`} />
+                  <Info label="Source" value={loc.source} />
+                  <Info label="Mode" value={loc.mode} />
                   <Info
                     label="Updated"
                     value={
                       loc.timestamp
                         ? new Date(loc.timestamp).toLocaleString()
-                        : '�'
+                        : 'Unavailable'
                     }
                   />
                 </>
               ) : (
-                <p className="muted">
-                  Location data unavailable.
-                </p>
+                <p className="muted">Location data unavailable.</p>
               )}
 
               <p className="notice">
@@ -1284,28 +1273,15 @@ function stopVoiceNavigation() {
               {destination && (
                 <>
                   <h3>Destination details</h3>
-
-                  <Info
-                    label="Destination"
-                    value={destination.name}
-                  />
-
-                  <Info
-                    label="Latitude"
-                    value={destination.latitude}
-                  />
-
-                  <Info
-                    label="Longitude"
-                    value={destination.longitude}
-                  />
+                  <Info label="Destination" value={destination.name} />
+                  <Info label="Latitude" value={destination.latitude} />
+                  <Info label="Longitude" value={destination.longitude} />
                 </>
               )}
 
               {routeData && (
                 <>
                   <h3>Route summary</h3>
-
                   <Info
                     label="Distance"
                     value={
@@ -1314,12 +1290,10 @@ function stopVoiceNavigation() {
                         : `${routeData.distance_km.toFixed(2)} km`
                     }
                   />
-
                   <Info
                     label="Estimated time"
                     value={`${Math.round(routeData.duration_min)} minutes`}
                   />
-
                   <Info
                     label="Instructions"
                     value={`${routeData.steps.length} steps`}
@@ -1330,6 +1304,7 @@ function stopVoiceNavigation() {
           </div>
         )}
 
+        {/* VOICE ASSISTANT */}
         {page === 'Voice Assistant' && (
           <div className="voice-layout">
             <div className="panel voice-panel">
@@ -1343,11 +1318,13 @@ function stopVoiceNavigation() {
                 Assistant language
                 <select
                   value={language}
-                  onChange={(e) => setLanguage(e.target.value as 'en' | 'hi' | 'bn')}
+                  onChange={(e) =>
+                    setLanguage(e.target.value as 'en' | 'hi' | 'bn')
+                  }
                 >
                   <option value="en">English</option>
-                  <option value="hi">?????? (Hindi)</option>
-                  <option value="bn">????? (Bengali)</option>
+                  <option value="hi">हिन्दी (Hindi)</option>
+                  <option value="bn">বাংলা (Bengali)</option>
                 </select>
               </label>
 
@@ -1371,6 +1348,7 @@ function stopVoiceNavigation() {
                   }
 
                   const recognition = new Speech();
+
                   recognition.lang =
                     language === 'hi'
                       ? 'hi-IN'
@@ -1429,14 +1407,10 @@ function stopVoiceNavigation() {
 
               <div className="chat-messages">
                 {chat.map((c, i) => (
-                  <div
-                    className={`bubble ${c.role}`}
-                    key={i}
-                  >
+                  <div className={`bubble ${c.role}`} key={i}>
                     <small>
                       {c.role === 'assistant' ? 'NAVIS' : 'YOU'}
                     </small>
-
                     <p>{c.text}</p>
                   </div>
                 ))}
@@ -1447,7 +1421,7 @@ function stopVoiceNavigation() {
                   value={msg}
                   onChange={(e) => setMsg(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && send()}
-                  placeholder="Ask NAVIS something�"
+                  placeholder="Ask NAVIS something..."
                 />
 
                 <button
@@ -1462,8 +1436,10 @@ function stopVoiceNavigation() {
           </div>
         )}
 
+        {/* SAFE ZONES */}
         {page === 'Safe Zones' && <SafeZones />}
 
+        {/* EMERGENCY */}
         {page === 'Emergency' && (
           <div className="content-grid">
             <div className="panel emergency-panel">
@@ -1515,13 +1491,27 @@ function stopVoiceNavigation() {
                     readOnly
                     value={sosSmsMessage}
                     rows={8}
-                    style={{ width: '100%', boxSizing: 'border-box' }}
+                    style={{
+                      width: '100%',
+                      boxSizing: 'border-box',
+                      padding: '12px',
+                      borderRadius: '8px',
+                    }}
                   />
 
                   <button
                     type="button"
                     onClick={openSosSms}
-                    style={{ margin: '8px 8px 8px 0' }}
+                    style={{
+                      margin: '8px 8px 8px 0',
+                      background: '#173b52',
+                      color: '#ffffff',
+                      border: '1px solid #36708c',
+                      borderRadius: '8px',
+                      padding: '11px 18px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
                   >
                     Open SMS app (Mobile)
                   </button>
@@ -1529,6 +1519,16 @@ function stopVoiceNavigation() {
                   <button
                     type="button"
                     onClick={copySosMessage}
+                    style={{
+                      margin: '8px 8px 8px 0',
+                      background: '#173b52',
+                      color: '#ffffff',
+                      border: '1px solid #36708c',
+                      borderRadius: '8px',
+                      padding: '11px 18px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
                   >
                     Copy Message (Laptop)
                   </button>
@@ -1555,7 +1555,7 @@ function stopVoiceNavigation() {
                       </small>
 
                       <small>
-                        {e.status} � dashboard only
+                        {e.status} - dashboard only
                       </small>
                     </div>
 
@@ -1563,12 +1563,16 @@ function stopVoiceNavigation() {
                       <button
                         className="secondary small"
                         onClick={async () => {
-                          await request(
-                            `/api/emergency/${e.id}/resolve`,
-                            { method: 'PATCH' }
-                          );
+                          try {
+                            await request(
+                              `/api/emergency/${e.id}/resolve`,
+                              { method: 'PATCH' }
+                            );
 
-                          await load();
+                            await load();
+                          } catch (err: any) {
+                            setError(err.message);
+                          }
                         }}
                       >
                         Resolve
@@ -1585,6 +1589,7 @@ function stopVoiceNavigation() {
           </div>
         )}
 
+        {/* DEVICE */}
         {page === 'Device' && (
           <div className="panel device-panel">
             <div className="device-art">
@@ -1619,10 +1624,7 @@ function stopVoiceNavigation() {
               />
             </div>
 
-            <button
-              className="secondary"
-              onClick={simStart}
-            >
+            <button className="secondary" onClick={simStart}>
               <Play />
               Start demo data
             </button>
@@ -1630,7 +1632,7 @@ function stopVoiceNavigation() {
         )}
 
         <footer>
-          � NAVIS AI Prototype � Location data may be inaccurate �
+          NAVIS AI Prototype - Location data may be inaccurate -
           Not an emergency service
         </footer>
       </main>
@@ -1638,6 +1640,7 @@ function stopVoiceNavigation() {
   );
 }
 
+// STAT CARD
 function Stat({ title, value, detail, icon }: any) {
   return (
     <div className="stat-card">
@@ -1649,6 +1652,7 @@ function Stat({ title, value, detail, icon }: any) {
   );
 }
 
+// INFORMATION ROW
 function Info({ label, value }: any) {
   return (
     <div className="info-row">
@@ -1658,6 +1662,7 @@ function Info({ label, value }: any) {
   );
 }
 
+// SAFE ZONES COMPONENT
 function SafeZones() {
   const [zone, setZone] = useState({
     name: 'Home safe zone',
@@ -1693,7 +1698,7 @@ function SafeZones() {
         }),
       });
 
-      refresh();
+      await refresh();
     } catch (e: any) {
       setErr(e.message);
     }
@@ -1760,18 +1765,22 @@ function SafeZones() {
               <b>{z.name}</b>
 
               <small>
-                {z.latitude}, {z.longitude} � radius {z.radius_m} m
+                {z.latitude}, {z.longitude} - radius {z.radius_m} m
               </small>
             </div>
 
             <button
               className="secondary small"
               onClick={async () => {
-                await request(`/api/geofences/${z.id}`, {
-                  method: 'DELETE',
-                });
+                try {
+                  await request(`/api/geofences/${z.id}`, {
+                    method: 'DELETE',
+                  });
 
-                refresh();
+                  await refresh();
+                } catch (e: any) {
+                  setErr(e.message);
+                }
               }}
             >
               Delete
