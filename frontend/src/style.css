@@ -83,3 +83,580 @@
   overflow-wrap: anywhere;
 }
 
+
+.navis-app {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px;
+  color: #e9eef8;
+}
+
+.navis-header,
+.navis-map-heading,
+.navis-actions,
+.navis-search,
+.navis-route-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.navis-header {
+  margin-bottom: 24px;
+}
+
+.navis-header h1 {
+  margin: 0;
+  letter-spacing: 3px;
+}
+
+.navis-header p {
+  margin: 5px 0 0;
+  opacity: 0.7;
+}
+
+.navis-status {
+  font-size: 12px;
+  letter-spacing: 1px;
+  color: #55c8ff;
+}
+
+.navis-panel,
+.navis-map-section {
+  margin-bottom: 20px;
+  padding: 20px;
+  border: 1px solid #29384c;
+  border-radius: 16px;
+  background: rgba(15, 27, 43, 0.94);
+}
+
+.navis-panel h2,
+.navis-map-heading h2 {
+  margin-top: 0;
+  font-size: 18px;
+}
+
+.navis-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid #42536b;
+  border-radius: 9px;
+  background: #101c2b;
+  color: white;
+}
+
+.navis-search button,
+.navis-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 15px;
+  border: 1px solid #3b6687;
+  border-radius: 9px;
+  background: #173c59;
+  color: white;
+  cursor: pointer;
+}
+
+.navis-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.navis-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.navis-language {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.navis-language select {
+  padding: 8px;
+  border: 1px solid #42536b;
+  border-radius: 8px;
+  background: #101c2b;
+  color: white;
+}
+
+.navis-results {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.navis-results button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  text-align: left;
+  border: 1px solid #34465c;
+  border-radius: 8px;
+  background: #142337;
+  color: white;
+  cursor: pointer;
+}
+
+.navis-results button span {
+  overflow-wrap: anywhere;
+}
+
+.navis-destination {
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: 9px;
+  background: #142b40;
+}
+
+.navis-destination p {
+  margin-bottom: 0;
+  overflow-wrap: anywhere;
+}
+
+.navis-map-heading {
+  margin-bottom: 12px;
+}
+
+.navis-map-heading h2 {
+  margin-bottom: 0;
+}
+
+.navis-map-heading span {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.navis-map {
+  height: 390px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #101c2b;
+}
+
+.navis-route-summary {
+  justify-content: flex-start;
+  margin-top: 18px;
+}
+
+.navis-route-summary div {
+  display: grid;
+  gap: 4px;
+  min-width: 120px;
+  padding: 12px;
+  border-radius: 9px;
+  background: #142b40;
+}
+
+.navis-route-summary strong {
+  font-size: 20px;
+}
+
+.navis-route-summary span {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.navis-message,
+.navis-current-step {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid #31516a;
+  border-radius: 9px;
+  background: #102a3e;
+  line-height: 1.5;
+}
+
+.navis-current-step p {
+  margin: 8px 0;
+}
+
+.navis-current-step span {
+  font-size: 13px;
+  color: #70caff;
+}
+
+.navis-footer {
+  padding: 16px;
+  text-align: center;
+  font-size: 12px;
+  opacity: 0.6;
+}
+
+.navis-marker {
+  background: transparent;
+  border: 0;
+}
+
+.spin {
+  animation: navis-spin 1s linear infinite;
+}
+
+@keyframes navis-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 600px) {
+  .navis-app {
+    padding: 12px;
+  }
+
+  .navis-panel,
+  .navis-map-section {
+    padding: 14px;
+  }
+
+  .navis-map {
+    height: 300px;
+  }
+
+  .navis-actions button {
+    flex: 1 1 130px;
+  }
+
+  .navis-header h1 {
+    font-size: 22px;
+  }
+}
+
+/* ==========================================
+   NAVIS AI — PROFESSIONAL LIGHT THEME
+   ========================================== */
+
+:root {
+  font-family: 'DM Sans', sans-serif;
+  color: #172b3a;
+  background: #f4f7fb;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+body,
+.app-shell {
+  background: #f4f7fb;
+  color: #172b3a;
+}
+
+.sidebar {
+  background: #ffffff;
+  border-right: 1px solid #e4eaf1;
+  box-shadow: 3px 0 18px rgba(20, 45, 70, 0.035);
+}
+
+.brand strong {
+  color: #142b40;
+}
+
+.brand small,
+.nav-label {
+  color: #8292a3;
+}
+
+.mode-pill {
+  background: #e9f7f3;
+  border-color: #c9ebe0;
+  color: #16866d;
+}
+
+.nav-item {
+  color: #637589;
+}
+
+.nav-item:hover {
+  background: #f1f6fa;
+  color: #183c56;
+}
+
+.nav-item.active {
+  background: #eaf4fb;
+  color: #087e91;
+  border: 1px solid #d7eaf3;
+}
+
+.main {
+  background: #f4f7fb;
+}
+
+header h1,
+h1,
+h2,
+h3 {
+  color: #172f45;
+}
+
+.eyebrow {
+  color: #74889c;
+}
+
+.header-status {
+  color: #62778b;
+}
+
+.mode-tag {
+  color: #16866d;
+  background: #e9f7f1;
+  border-color: #cceadd;
+}
+
+.hero {
+  background: linear-gradient(120deg, #e5f3f8, #edf5fc 60%, #e5f3f2);
+  border: 1px solid #d8e8ef;
+  box-shadow: 0 8px 25px rgba(34, 75, 100, 0.05);
+}
+
+.hero h2 {
+  color: #17364d;
+}
+
+.hero p {
+  color: #5e7488;
+}
+
+.hero .light {
+  color: #087e91;
+}
+
+.hero-orb {
+  background: #d7edf1;
+  border-color: #b9dce2;
+  color: #168a91;
+  box-shadow: 0 0 35px rgba(20, 140, 145, 0.10);
+}
+
+.orb-ring {
+  border-color: #8dcac7;
+}
+
+.primary {
+  background: #087e91;
+  color: #ffffff;
+}
+
+.primary:hover {
+  background: #066a7b;
+}
+
+.secondary {
+  background: #ffffff;
+  border: 1px solid #d7e1eb;
+  color: #36536b;
+}
+
+.secondary:hover {
+  background: #f0f6fa;
+}
+
+.stat-card,
+.panel {
+  background: #ffffff;
+  border: 1px solid #e3eaf1;
+  box-shadow: 0 5px 18px rgba(25, 55, 80, 0.035);
+}
+
+.stat-icon {
+  background: #eaf4f7;
+  color: #087e91;
+}
+
+.stat-card small,
+.stat-card span,
+.muted {
+  color: #718398;
+}
+
+.stat-card b {
+  color: #1c3449;
+}
+
+.action-grid button {
+  background: #f7fafc;
+  border: 1px solid #e1e9f0;
+  color: #304b62;
+}
+
+.action-grid button:hover {
+  background: #edf5f9;
+  border-color: #b9d8e2;
+}
+
+.action-grid svg {
+  color: #087e91;
+}
+
+.notice {
+  background: #eef7f8;
+  border-left-color: #1597a0;
+  color: #466779;
+}
+
+.info-row {
+  border-bottom-color: #e8edf2;
+}
+
+.info-row span {
+  color: #75879a;
+}
+
+.info-row b {
+  color: #263e53;
+}
+
+.voice-circle {
+  background: #e9f4f7;
+  border-color: #cce4e9;
+  color: #087e91;
+}
+
+.voice-panel {
+  background: #ffffff;
+}
+
+.bubble.assistant {
+  background: #f0f5f8;
+  border-color: #e0e9ef;
+  color: #294257;
+}
+
+.bubble.user {
+  background: #e2f2ef;
+  color: #195b50;
+}
+
+.bubble small {
+  color: #087e91;
+}
+
+input,
+select,
+textarea {
+  background: #ffffff;
+  border: 1px solid #d7e1ea;
+  color: #243b50;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #9aa9b7;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: #1597a0;
+  outline: 3px solid rgba(21, 151, 160, 0.10);
+}
+
+.destination-results {
+  background: #ffffff;
+  border-color: #e1e9f0;
+  color: #243b50;
+}
+
+.destination-results h4,
+.destination-results button strong {
+  color: #1c3449;
+}
+
+.destination-results button {
+  background: #f7fafc;
+  border-color: #e1e9f0;
+  color: #304b62;
+}
+
+.destination-results button:hover {
+  background: #edf6f8;
+  border-color: #1597a0;
+}
+
+.destination-results button span {
+  color: #304b62;
+}
+
+.destination-results button small {
+  color: #718398;
+}
+
+.event {
+  border-bottom-color: #e7edf2;
+}
+
+.event b {
+  color: #263e53;
+}
+
+.event small {
+  color: #7b8da0;
+}
+
+.device-art {
+  color: #087e91;
+}
+
+.device-panel p {
+  color: #718398;
+}
+
+.auth-shell {
+  background: radial-gradient(circle at 20% 15%, #e5f3f8, #f4f7fb 60%);
+}
+
+.auth-card {
+  background: #ffffff;
+  border-color: #e1e9f0;
+  box-shadow: 0 25px 80px rgba(30, 60, 85, 0.10);
+}
+
+.auth-card h1 {
+  color: #17364d;
+}
+
+.error,
+.error-banner {
+  color: #a62d3b;
+  background: #fff0f1;
+  border-color: #f1c9ce;
+}
+
+.sos-icon {
+  background: #fff0f1;
+  color: #d43f50;
+}
+
+footer {
+  color: #8797a7;
+}
+
+.navis-map {
+  border-color: #dce6ee;
+  background: #edf3f7;
+}
+
+.navis-map .leaflet-container {
+  background: #edf3f7;
+}
+
+.chat-messages {
+  scrollbar-color: #c5d3df transparent;
+}
+
+@media (max-width: 720px) {
+  .sidebar {
+    background: #ffffff;
+    border-right: 1px solid #e4eaf1;
+  }
+
+  .nav-item.active {
+    background: #eaf4fb;
+  }
+}

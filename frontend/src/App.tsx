@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+﻿import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   MapPin,
@@ -96,10 +96,84 @@ export default function App() {
   const [destinationResults, setDestinationResults] = useState<Destination[]>([]);
   const [destination, setDestination] = useState<Destination | null>(null);
   const [navigationSearchBusy, setNavigationSearchBusy] = useState(false);
-
+const [destinationVoiceActive, setDestinationVoiceActive] = useState(false);
   // WALKING ROUTE STATE
   const [routeData, setRouteData] = useState<NavigationRoute | null>(null);
   const [routeBusy, setRouteBusy] = useState(false);
+    // VOICE DESTINATION SEARCH
+  function startDestinationVoiceSearch() {
+    const Speech: any =
+      (window as any).SpeechRecognition ||
+      (window as any).webkitSpeechRecognition;
+
+    if (!Speech) {
+      setError(
+        'Voice search is not supported in this browser. Please use Chrome or enter the destination manually.'
+      );
+      return;
+    }
+
+    setError('');
+
+    try {
+      const recognition = new Speech();
+
+      recognition.lang =
+        language === 'hi'
+          ? 'hi-IN'
+          : language === 'bn'
+            ? 'bn-IN'
+            : 'en-IN';
+
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        setDestinationVoiceActive(true);
+        setError('');
+      };
+
+      recognition.onresult = (event: any) => {
+        const transcript = event.results[0][0].transcript.trim();
+
+        if (transcript.length < 3) {
+          setError('Please speak a longer destination name and try again.');
+          return;
+        }
+
+        setDestinationQuery(transcript);
+        setDestinationResults([]);
+        setDestination(null);
+
+        // Search directly using the recognized words.
+        void searchDestinations(transcript);
+      };
+
+      recognition.onerror = (event: any) => {
+        setDestinationVoiceActive(false);
+
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          setError(
+            'Microphone permission denied. Allow microphone access in your browser settings.'
+          );
+        } else if (event.error === 'no-speech') {
+          setError('No speech detected. Please try speaking again.');
+        } else {
+          setError(`Voice search error: ${event.error}`);
+        }
+      };
+
+      recognition.onend = () => {
+        setDestinationVoiceActive(false);
+      };
+
+      recognition.start();
+    } catch (error: any) {
+      setDestinationVoiceActive(false);
+      setError(`Could not start microphone: ${error.message}`);
+    }
+  }
 
   // VOICE NAVIGATION STATE
   const [voiceNavigationActive, setVoiceNavigationActive] = useState(false);
@@ -156,8 +230,8 @@ export default function App() {
   }
 
   // DESTINATION SEARCH
-  async function searchDestinations() {
-    const query = destinationQuery.trim();
+  async function searchDestinations(queryOverride?: string) {
+  const query = (queryOverride ?? destinationQuery).trim();
 
     if (query.length < 3) {
       setError('Enter at least 3 characters to search for a destination.');
@@ -1029,6 +1103,7 @@ export default function App() {
               <div className="navigation-search">
                 <h3>Where do you want to go?</h3>
 
+
                 <div className="action-grid">
                   <input
                     type="text"
@@ -1041,13 +1116,26 @@ export default function App() {
                   />
 
                   <button
-                    onClick={searchDestinations}
+                    type="button"
+                    onClick={() => searchDestinations()}
                     disabled={navigationSearchBusy}
                   >
                     <Navigation size={18} />
                     {navigationSearchBusy ? 'Searching...' : 'Search'}
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={startDestinationVoiceSearch}
+                    disabled={destinationVoiceActive}
+                    aria-pressed={destinationVoiceActive}
+                    title="Speak your destination"
+                  >
+                    <Mic size={18} />
+                    {destinationVoiceActive ? 'Listening...' : 'Speak'}
+                  </button>
                 </div>
+
 
                 {destinationResults.length > 0 && (
                   <div className="destination-results">
