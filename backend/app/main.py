@@ -49,6 +49,7 @@ origins = [
     for x in settings.cors_origins.split(",")
     if x.strip()
 ]
+
 print("NAVIS CORS ORIGINS LOADED:", origins)
 
 app.add_middleware(
@@ -69,6 +70,7 @@ NAVIS_USER_AGENT = "NAVIS-AI/0.2 (assistive navigation prototype)"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
 PHOTON_URL = "https://photon.komoot.io/api/"
+
 FOOT_ROUTER_URL = (
     "https://routing.openstreetmap.de/"
     "routed-foot/route/v1/driving"
@@ -76,32 +78,47 @@ FOOT_ROUTER_URL = (
 
 _navigation_cache = {}
 
+# Separate locks for independent providers.
 _nominatim_lock = asyncio.Lock()
+_photon_lock = asyncio.Lock()
 _router_lock = asyncio.Lock()
 
 _last_nominatim_request = 0.0
+_last_photon_request = 0.0
 _last_router_request = 0.0
 
+
+# ============================================================
+# EXTERNAL NAVIGATION REQUEST HANDLER
+# ============================================================
 
 async def external_get(url: str, params: dict, service: str):
     """
     Sends a request to an external navigation service.
 
-    Requests to each public provider are separated by at least
-    one second within this backend process.
+    Maintains independent rate limits for:
+    1. Nominatim
+    2. Photon
+    3. Pedestrian routing
     """
 
-    global _last_nominatim_request, _last_router_request
+    global _last_nominatim_request
+    global _last_photon_request
+    global _last_router_request
 
-    lock = (
-        _nominatim_lock
-        if service == "nominatim"
-        else _router_lock
-    )
+    service_name = service.lower()
+
+    if service_name == "nominatim":
+        lock = _nominatim_lock
+    elif service_name == "photon":
+        lock = _photon_lock
+    else:
+        lock = _router_lock
 
     async with lock:
 
-        if service == "nominatim":
+        if service_name == "nominatim":
+
             wait = 1.0 - (
                 time.monotonic() - _last_nominatim_request
             )
@@ -111,7 +128,19 @@ async def external_get(url: str, params: dict, service: str):
 
             _last_nominatim_request = time.monotonic()
 
+        elif service_name == "photon":
+
+            wait = 1.0 - (
+                time.monotonic() - _last_photon_request
+            )
+
+            if wait > 0:
+                await asyncio.sleep(wait)
+
+            _last_photon_request = time.monotonic()
+
         else:
+
             wait = 1.0 - (
                 time.monotonic() - _last_router_request
             )
@@ -124,7 +153,7 @@ async def external_get(url: str, params: dict, service: str):
         try:
 
             async with httpx.AsyncClient(
-                timeout=20.0,
+                timeout=30.0,
                 headers={
                     "User-Agent": NAVIS_USER_AGENT
                 },
@@ -141,21 +170,46 @@ async def external_get(url: str, params: dict, service: str):
 
         except httpx.HTTPStatusError as exc:
 
+            print(
+                f"NAVIS {service_name} HTTP ERROR: "
+                f"{exc.response.status_code}"
+            )
+
             raise HTTPException(
                 status_code=502,
                 detail=(
-                    "Navigation provider returned HTTP "
+                    f"{service_name} provider returned HTTP "
                     f"{exc.response.status_code}"
                 ),
             )
 
-        except httpx.RequestError:
+        except httpx.TimeoutException as exc:
+
+            print(
+                f"NAVIS {service_name} TIMEOUT: {str(exc)}"
+            )
+
+            raise HTTPException(
+                status_code=504,
+                detail=f"{service_name} provider timed out.",
+            )
+
+        except httpx.RequestError as exc:
+
+            print(
+                f"NAVIS {service_name} CONNECTION ERROR: "
+                f"{type(exc).__name__}: {str(exc)}"
+            )
 
             raise HTTPException(
                 status_code=503,
-                detail="Navigation service is temporarily unavailable.",
+                detail=f"{service_name} connection failed.",
             )
 
+
+# ============================================================
+# NAVIGATION INSTRUCTION GENERATOR
+# ============================================================
 
 def maneuver_instruction(step: dict) -> str:
     """
@@ -175,6 +229,7 @@ def maneuver_instruction(step: dict) -> str:
         return "You have arrived at your destination."
 
     if maneuver_type == "roundabout":
+
         exit_number = maneuver.get("exit")
 
         if exit_number:
@@ -183,7 +238,9 @@ def maneuver_instruction(step: dict) -> str:
                 f"{exit_number} onto {road_name}."
             )
 
-        return f"Continue through the roundabout onto {road_name}."
+        return (
+            f"Continue through the roundabout onto {road_name}."
+        )
 
     if maneuver_type == "turn":
         return f"Turn {modifier or 'ahead'} onto {road_name}."
@@ -198,7 +255,10 @@ def maneuver_instruction(step: dict) -> str:
         return f"At the fork, keep {modifier} onto {road_name}."
 
     if maneuver_type == "end of road":
-        return f"At the end of the road, turn {modifier} onto {road_name}."
+        return (
+            f"At the end of the road, turn "
+            f"{modifier} onto {road_name}."
+        )
 
     if maneuver_type == "continue":
         return f"Continue on {road_name}."
@@ -254,6 +314,7 @@ def register(
     data: RegisterIn,
     db: Session = Depends(get_db),
 ):
+
     email = data.email.strip().lower()
 
     if "@" not in email or "." not in email.split("@")[-1]:
@@ -306,6 +367,7 @@ def login(
     data: LoginIn,
     db: Session = Depends(get_db),
 ):
+
     user = (
         db.query(User)
         .filter(User.email == data.email.strip().lower())
@@ -344,6 +406,7 @@ def update_location(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
+
     loc = Location(
         user_id=user.id,
         **data.model_dump(),
@@ -378,6 +441,7 @@ def current_location(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
+
     loc = (
         db.query(Location)
         .filter(Location.user_id == user.id)
@@ -463,6 +527,7 @@ def location_history(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
+
     return [
         location_public(x)
         for x in (
@@ -484,6 +549,7 @@ def sim_start(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
+
     loc = Location(
         user_id=user.id,
         latitude=22.5726,
@@ -516,7 +582,11 @@ def sim_move(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
-    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+
+    if not (
+        -90 <= latitude <= 90
+        and -180 <= longitude <= 180
+    ):
         raise HTTPException(
             422,
             "Coordinates outside valid range",
@@ -540,11 +610,6 @@ def sim_move(
 
 
 # ============================================================
-# NAVIGATION: DESTINATION SEARCH
-# ============================================================
-
-
-# ============================================================
 # NAVIGATION: INTELLIGENT DESTINATION SEARCH
 # ============================================================
 
@@ -561,10 +626,11 @@ async def navigation_search(
     """
     Intelligent destination search.
 
-    1. Search OpenStreetMap Nominatim.
-    2. If no results, search Photon.
-    3. If still empty, retry Photon with expanded location context.
-    4. Normalize and deduplicate all results.
+    1. Search Nominatim.
+    2. Search Photon even if Nominatim returns results.
+    3. Retry Photon with expanded location context if needed.
+    4. Normalize and deduplicate results.
+    5. Continue if an individual provider is unavailable.
     """
 
     query = " ".join(q.strip().split())
@@ -589,7 +655,7 @@ async def navigation_search(
 
     destinations = []
     seen = set()
-    provider_used = None
+    provider_used = []
 
     def add_result(
         name,
@@ -600,6 +666,7 @@ async def navigation_search(
         category="",
         provider="",
     ):
+
         try:
             latitude = float(latitude)
             longitude = float(longitude)
@@ -612,7 +679,6 @@ async def navigation_search(
         ):
             return
 
-        # Avoid duplicate coordinates.
         coordinate_key = (
             round(latitude, 5),
             round(longitude, 5),
@@ -637,38 +703,52 @@ async def navigation_search(
     # 1. PRIMARY SEARCH: NOMINATIM
     # --------------------------------------------------------
 
-    nominatim_results = await external_get(
-        NOMINATIM_URL,
-        {
-            "q": query,
-            "format": "jsonv2",
-            "limit": 8,
-            "addressdetails": 1,
-            "countrycodes": "in",
-        },
-        "nominatim",
-    )
+    try:
 
-    for item in nominatim_results:
-
-        add_result(
-            name=item.get("name"),
-            display_name=item.get("display_name"),
-            latitude=item.get("lat"),
-            longitude=item.get("lon"),
-            place_type=item.get("type"),
-            category=item.get("category"),
-            provider="Nominatim",
+        nominatim_results = await external_get(
+            NOMINATIM_URL,
+            {
+                "q": query,
+                "format": "jsonv2",
+                "limit": 8,
+                "addressdetails": 1,
+                "countrycodes": "in",
+            },
+            "nominatim",
         )
 
-    if destinations:
-        provider_used = "Nominatim"
+        if isinstance(nominatim_results, list):
+
+            for item in nominatim_results:
+
+                add_result(
+                    name=item.get("name"),
+                    display_name=item.get("display_name"),
+                    latitude=item.get("lat"),
+                    longitude=item.get("lon"),
+                    place_type=item.get("type"),
+                    category=item.get("category"),
+                    provider="Nominatim",
+                )
+
+            if any(
+                item.get("provider") == "Nominatim"
+                for item in destinations
+            ):
+                provider_used.append("Nominatim")
+
+    except HTTPException as exc:
+
+        print(
+            "NAVIS: Nominatim unavailable; "
+            f"trying Photon instead. Error: {exc.detail}"
+        )
 
     # --------------------------------------------------------
-    # 2. FALLBACK SEARCH: PHOTON
+    # 2. SECONDARY SEARCH: PHOTON
     # --------------------------------------------------------
 
-    if query:
+    try:
 
         photon_results = await external_get(
             PHOTON_URL,
@@ -677,52 +757,65 @@ async def navigation_search(
                 "limit": 8,
                 "lang": "en",
             },
-            "nominatim",
+            "photon",
         )
 
-        for feature in photon_results.get("features", []):
+        if isinstance(photon_results, dict):
 
-            properties = feature.get("properties", {})
-            coordinates = (
-                feature.get("geometry", {}).get("coordinates", [])
-            )
+            for feature in photon_results.get("features", []):
 
-            if len(coordinates) < 2:
-                continue
+                properties = feature.get("properties", {})
 
-            longitude, latitude = coordinates[:2]
-
-            name = properties.get("name", "")
-
-            address_parts = [
-                properties.get("name"),
-                properties.get("street"),
-                properties.get("district"),
-                properties.get("city"),
-                properties.get("state"),
-                properties.get("country"),
-            ]
-
-            display_name = ", ".join(
-                dict.fromkeys(
-                    part.strip()
-                    for part in address_parts
-                    if isinstance(part, str) and part.strip()
+                coordinates = (
+                    feature.get("geometry", {}).get("coordinates", [])
                 )
-            )
 
-            add_result(
-                name=name,
-                display_name=display_name,
-                latitude=latitude,
-                longitude=longitude,
-                place_type=properties.get("type"),
-                category=properties.get("osm_value"),
-                provider="Photon",
-            )
+                if len(coordinates) < 2:
+                    continue
 
-        if destinations:
-            provider_used = "Photon"
+                longitude, latitude = coordinates[:2]
+
+                name = properties.get("name", "")
+
+                address_parts = [
+                    properties.get("name"),
+                    properties.get("street"),
+                    properties.get("district"),
+                    properties.get("city"),
+                    properties.get("state"),
+                    properties.get("country"),
+                ]
+
+                display_name = ", ".join(
+                    dict.fromkeys(
+                        part.strip()
+                        for part in address_parts
+                        if isinstance(part, str) and part.strip()
+                    )
+                )
+
+                add_result(
+                    name=name,
+                    display_name=display_name,
+                    latitude=latitude,
+                    longitude=longitude,
+                    place_type=properties.get("type"),
+                    category=properties.get("osm_value"),
+                    provider="Photon",
+                )
+
+            if any(
+                item.get("provider") == "Photon"
+                for item in destinations
+            ):
+                provider_used.append("Photon")
+
+    except HTTPException as exc:
+
+        print(
+            "NAVIS: Photon unavailable. "
+            f"Error: {exc.detail}"
+        )
 
     # --------------------------------------------------------
     # 3. EXPANDED LOCATION SEARCH
@@ -732,57 +825,73 @@ async def navigation_search(
 
         expanded_query = f"{query}, West Bengal, India"
 
-        photon_results = await external_get(
-            PHOTON_URL,
-            {
-                "q": expanded_query,
-                "limit": 8,
-                "lang": "en",
-            },
-            "nominatim",
-        )
+        try:
 
-        for feature in photon_results.get("features", []):
-
-            properties = feature.get("properties", {})
-            coordinates = (
-                feature.get("geometry", {}).get("coordinates", [])
+            photon_results = await external_get(
+                PHOTON_URL,
+                {
+                    "q": expanded_query,
+                    "limit": 8,
+                    "lang": "en",
+                },
+                "photon",
             )
 
-            if len(coordinates) < 2:
-                continue
+            if isinstance(photon_results, dict):
 
-            longitude, latitude = coordinates[:2]
+                for feature in photon_results.get("features", []):
 
-            address_parts = [
-                properties.get("name"),
-                properties.get("street"),
-                properties.get("district"),
-                properties.get("city"),
-                properties.get("state"),
-                properties.get("country"),
-            ]
+                    properties = feature.get("properties", {})
 
-            display_name = ", ".join(
-                dict.fromkeys(
-                    part.strip()
-                    for part in address_parts
-                    if isinstance(part, str) and part.strip()
-                )
+                    coordinates = (
+                        feature.get("geometry", {}).get("coordinates", [])
+                    )
+
+                    if len(coordinates) < 2:
+                        continue
+
+                    longitude, latitude = coordinates[:2]
+
+                    address_parts = [
+                        properties.get("name"),
+                        properties.get("street"),
+                        properties.get("district"),
+                        properties.get("city"),
+                        properties.get("state"),
+                        properties.get("country"),
+                    ]
+
+                    display_name = ", ".join(
+                        dict.fromkeys(
+                            part.strip()
+                            for part in address_parts
+                            if isinstance(part, str) and part.strip()
+                        )
+                    )
+
+                    add_result(
+                        name=properties.get("name"),
+                        display_name=display_name,
+                        latitude=latitude,
+                        longitude=longitude,
+                        place_type=properties.get("type"),
+                        category=properties.get("osm_value"),
+                        provider="Photon",
+                    )
+
+                if any(
+                    item.get("provider") == "Photon"
+                    for item in destinations
+                ):
+                    if "Photon" not in provider_used:
+                        provider_used.append("Photon")
+
+        except HTTPException as exc:
+
+            print(
+                "NAVIS: Expanded Photon search failed. "
+                f"Error: {exc.detail}"
             )
-
-            add_result(
-                name=properties.get("name"),
-                display_name=display_name,
-                latitude=latitude,
-                longitude=longitude,
-                place_type=properties.get("type"),
-                category=properties.get("osm_value"),
-                provider="Photon",
-            )
-
-        if destinations:
-            provider_used = "Photon"
 
     # --------------------------------------------------------
     # 4. CACHE SUCCESSFUL SEARCHES
@@ -790,16 +899,21 @@ async def navigation_search(
 
     if destinations:
 
+        provider_label = " + ".join(provider_used)
+
         _navigation_cache[cache_key] = {
             "time": time.time(),
             "data": destinations,
-            "provider": provider_used,
+            "provider": provider_label,
         }
+
+    else:
+        provider_label = "No results"
 
     return {
         "results": destinations,
         "cached": False,
-        "provider": provider_used or "No results",
+        "provider": provider_label,
         "search_query": query,
         "message": (
             "Destinations found."
@@ -812,6 +926,7 @@ async def navigation_search(
         ),
         "attribution": "© OpenStreetMap contributors",
     }
+
 
 # ============================================================
 # NAVIGATION: PEDESTRIAN ROUTING
@@ -880,6 +995,7 @@ async def navigation_route(
 
     # OSRM GeoJSON coordinates are [longitude, latitude].
     # Leaflet route coordinates are [latitude, longitude].
+
     geometry = [
         [point[1], point[0]]
         for point in raw_coordinates
@@ -956,6 +1072,7 @@ def assistant_message(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
+
     loc = (
         db.query(Location)
         .filter(Location.user_id == user.id)
@@ -986,6 +1103,7 @@ def create_sos(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
+
     if not data.confirmed:
         return {
             "confirmation_required": True,
@@ -1039,6 +1157,7 @@ def emergency_history(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
+
     return [
         emergency_public(e, user.name)
         for e in (
@@ -1057,6 +1176,7 @@ def resolve_sos(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
+
     event = db.get(Emergency, event_id)
 
     if not event or event.user_id != user.id:
@@ -1081,6 +1201,7 @@ def add_geofence(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
+
     fence = Geofence(
         user_id=user.id,
         **data.model_dump(),
@@ -1108,6 +1229,7 @@ def list_geofences(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
+
     return [
         fence_public(f)
         for f in (
@@ -1124,6 +1246,7 @@ def delete_geofence(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
+
     f = db.get(Geofence, fence_id)
 
     if not f or f.user_id != user.id:
@@ -1149,6 +1272,7 @@ def dashboard(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
+
     loc = (
         db.query(Location)
         .filter(Location.user_id == user.id)
