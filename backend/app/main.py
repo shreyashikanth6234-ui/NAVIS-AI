@@ -68,7 +68,7 @@ NAVIS_USER_AGENT = "NAVIS-AI/0.2 (assistive navigation prototype)"
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
-
+PHOTON_URL = "https://photon.komoot.io/api/"
 FOOT_ROUTER_URL = (
     "https://routing.openstreetmap.de/"
     "routed-foot/route/v1/driving"
@@ -543,24 +543,31 @@ def sim_move(
 # NAVIGATION: DESTINATION SEARCH
 # ============================================================
 
+
+# ============================================================
+# NAVIGATION: INTELLIGENT DESTINATION SEARCH
+# ============================================================
+
 @app.get("/api/navigation/search")
 async def navigation_search(
     q: str = Query(
         ...,
         min_length=3,
         max_length=200,
-        description="Destination name or address",
+        description="Business name, landmark or address",
     ),
     user: User = Depends(current_user),
 ):
     """
-    Searches for destinations using OpenStreetMap Nominatim.
+    Intelligent destination search.
 
-    This endpoint performs a search only when submitted.
-    It is not intended for autocomplete on every keystroke.
+    1. Search OpenStreetMap Nominatim.
+    2. If no results, search Photon.
+    3. If still empty, retry Photon with expanded location context.
+    4. Normalize and deduplicate all results.
     """
 
-    query = q.strip()
+    query = " ".join(q.strip().split())
 
     if len(query) < 3:
         raise HTTPException(
@@ -568,61 +575,243 @@ async def navigation_search(
             "Please enter at least 3 characters.",
         )
 
-    cache_key = query.casefold()
+    cache_key = f"search:{query.casefold()}"
 
-    cached = _navigation_cache.get(
-        f"search:{cache_key}"
-    )
+    cached = _navigation_cache.get(cache_key)
 
-    if cached and time.time() - cached["time"] < 3600:
+    if cached and time.time() - cached["time"] < 1800:
         return {
             "results": cached["data"],
             "cached": True,
+            "provider": cached["provider"],
             "attribution": "© OpenStreetMap contributors",
         }
 
-    results = await external_get(
+    destinations = []
+    seen = set()
+    provider_used = None
+
+    def add_result(
+        name,
+        display_name,
+        latitude,
+        longitude,
+        place_type="",
+        category="",
+        provider="",
+    ):
+        try:
+            latitude = float(latitude)
+            longitude = float(longitude)
+        except (ValueError, TypeError):
+            return
+
+        if not (
+            -90 <= latitude <= 90
+            and -180 <= longitude <= 180
+        ):
+            return
+
+        # Avoid duplicate coordinates.
+        coordinate_key = (
+            round(latitude, 5),
+            round(longitude, 5),
+        )
+
+        if coordinate_key in seen:
+            return
+
+        seen.add(coordinate_key)
+
+        destinations.append({
+            "name": name or display_name or "Unknown place",
+            "display_name": display_name or name or "",
+            "latitude": latitude,
+            "longitude": longitude,
+            "type": place_type or "",
+            "category": category or "",
+            "provider": provider,
+        })
+
+    # --------------------------------------------------------
+    # 1. PRIMARY SEARCH: NOMINATIM
+    # --------------------------------------------------------
+
+    nominatim_results = await external_get(
         NOMINATIM_URL,
         {
             "q": query,
             "format": "jsonv2",
-            "limit": 5,
+            "limit": 8,
             "addressdetails": 1,
+            "countrycodes": "in",
         },
         "nominatim",
     )
 
-    destinations = []
+    for item in nominatim_results:
 
-    for item in results:
+        add_result(
+            name=item.get("name"),
+            display_name=item.get("display_name"),
+            latitude=item.get("lat"),
+            longitude=item.get("lon"),
+            place_type=item.get("type"),
+            category=item.get("category"),
+            provider="Nominatim",
+        )
 
-        try:
-            latitude = float(item["lat"])
-            longitude = float(item["lon"])
+    if destinations:
+        provider_used = "Nominatim"
 
-        except (KeyError, ValueError, TypeError):
-            continue
+    # --------------------------------------------------------
+    # 2. FALLBACK SEARCH: PHOTON
+    # --------------------------------------------------------
 
-        destinations.append({
-            "name": item.get("name") or item.get("display_name", "Unknown"),
-            "display_name": item.get("display_name", ""),
-            "latitude": latitude,
-            "longitude": longitude,
-            "type": item.get("type", ""),
-            "category": item.get("category", ""),
-        })
+    if query:
 
-    _navigation_cache[f"search:{cache_key}"] = {
-        "time": time.time(),
-        "data": destinations,
-    }
+        photon_results = await external_get(
+            PHOTON_URL,
+            {
+                "q": query,
+                "limit": 8,
+                "lang": "en",
+            },
+            "nominatim",
+        )
+
+        for feature in photon_results.get("features", []):
+
+            properties = feature.get("properties", {})
+            coordinates = (
+                feature.get("geometry", {}).get("coordinates", [])
+            )
+
+            if len(coordinates) < 2:
+                continue
+
+            longitude, latitude = coordinates[:2]
+
+            name = properties.get("name", "")
+
+            address_parts = [
+                properties.get("name"),
+                properties.get("street"),
+                properties.get("district"),
+                properties.get("city"),
+                properties.get("state"),
+                properties.get("country"),
+            ]
+
+            display_name = ", ".join(
+                dict.fromkeys(
+                    part.strip()
+                    for part in address_parts
+                    if isinstance(part, str) and part.strip()
+                )
+            )
+
+            add_result(
+                name=name,
+                display_name=display_name,
+                latitude=latitude,
+                longitude=longitude,
+                place_type=properties.get("type"),
+                category=properties.get("osm_value"),
+                provider="Photon",
+            )
+
+        if destinations:
+            provider_used = "Photon"
+
+    # --------------------------------------------------------
+    # 3. EXPANDED LOCATION SEARCH
+    # --------------------------------------------------------
+
+    if not destinations:
+
+        expanded_query = f"{query}, West Bengal, India"
+
+        photon_results = await external_get(
+            PHOTON_URL,
+            {
+                "q": expanded_query,
+                "limit": 8,
+                "lang": "en",
+            },
+            "nominatim",
+        )
+
+        for feature in photon_results.get("features", []):
+
+            properties = feature.get("properties", {})
+            coordinates = (
+                feature.get("geometry", {}).get("coordinates", [])
+            )
+
+            if len(coordinates) < 2:
+                continue
+
+            longitude, latitude = coordinates[:2]
+
+            address_parts = [
+                properties.get("name"),
+                properties.get("street"),
+                properties.get("district"),
+                properties.get("city"),
+                properties.get("state"),
+                properties.get("country"),
+            ]
+
+            display_name = ", ".join(
+                dict.fromkeys(
+                    part.strip()
+                    for part in address_parts
+                    if isinstance(part, str) and part.strip()
+                )
+            )
+
+            add_result(
+                name=properties.get("name"),
+                display_name=display_name,
+                latitude=latitude,
+                longitude=longitude,
+                place_type=properties.get("type"),
+                category=properties.get("osm_value"),
+                provider="Photon",
+            )
+
+        if destinations:
+            provider_used = "Photon"
+
+    # --------------------------------------------------------
+    # 4. CACHE SUCCESSFUL SEARCHES
+    # --------------------------------------------------------
+
+    if destinations:
+
+        _navigation_cache[cache_key] = {
+            "time": time.time(),
+            "data": destinations,
+            "provider": provider_used,
+        }
 
     return {
         "results": destinations,
         "cached": False,
+        "provider": provider_used or "No results",
+        "search_query": query,
+        "message": (
+            "Destinations found."
+            if destinations
+            else (
+                "No matching destination was found. "
+                "Try the business name with its city or "
+                "a nearby landmark."
+            )
+        ),
         "attribution": "© OpenStreetMap contributors",
     }
-
 
 # ============================================================
 # NAVIGATION: PEDESTRIAN ROUTING
