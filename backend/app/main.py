@@ -67,6 +67,7 @@ app.add_middleware(
 NAVIS_USER_AGENT = "NAVIS-AI/0.2 (assistive navigation prototype)"
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
 
 FOOT_ROUTER_URL = (
     "https://routing.openstreetmap.de/"
@@ -392,6 +393,68 @@ def current_location(
             "message": "No location received",
         }
     )
+
+
+# ============================================================
+# LOCATION: REVERSE GEOCODING
+# ============================================================
+
+@app.get("/api/location/reverse")
+async def reverse_location(
+    lat: float = Query(..., ge=-90, le=90),
+    lon: float = Query(..., ge=-180, le=180),
+    user: User = Depends(current_user),
+):
+    """
+    Converts GPS coordinates into a readable place name.
+    """
+
+    cache_key = f"reverse:{round(lat, 5)}:{round(lon, 5)}"
+
+    cached = _navigation_cache.get(cache_key)
+
+    if cached and time.time() - cached["time"] < 3600:
+        return {
+            **cached["data"],
+            "cached": True,
+        }
+
+    result = await external_get(
+        NOMINATIM_REVERSE_URL,
+        {
+            "lat": lat,
+            "lon": lon,
+            "format": "jsonv2",
+            "addressdetails": 1,
+            "zoom": 18,
+        },
+        "nominatim",
+    )
+
+    if not result or not result.get("display_name"):
+        return {
+            "status": "unavailable",
+            "message": "Could not identify this location.",
+        }
+
+    data = {
+        "status": "success",
+        "display_name": result["display_name"],
+        "address": result.get("address", {}),
+        "latitude": lat,
+        "longitude": lon,
+        "attribution": "© OpenStreetMap contributors",
+    }
+
+    _navigation_cache[cache_key] = {
+        "time": time.time(),
+        "data": data,
+    }
+
+    return {
+        **data,
+        "cached": False,
+    }
 
 
 @app.get("/api/location/history")

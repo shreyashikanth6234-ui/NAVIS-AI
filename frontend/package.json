@@ -1,6 +1,28 @@
 {
-  "name":"navis-ai-frontend","private":true,"version":"0.1.0","type":"module",
-  "scripts":{"dev":"vite --host 0.0.0.0","build":"tsc -b && vite build","preview":"vite preview"},
-  "dependencies":{"@vitejs/plugin-react":"4.3.4","vite":"6.1.0","react":"18.3.1","react-dom":"18.3.1","typescript":"5.7.3","leaflet":"1.9.4","react-leaflet":"4.2.1","lucide-react":"0.468.0"},
-  "devDependencies":{"@types/react":"18.3.18","@types/react-dom":"18.3.5","@types/leaflet":"1.9.15"}
+  "name": "navis-ai-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@picovoice/porcupine-react": "^4.0.0",
+    "@picovoice/web-voice-processor": "^4.0.10",
+    "@vitejs/plugin-react": "4.3.4",
+    "leaflet": "1.9.4",
+    "lucide-react": "0.468.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-leaflet": "4.2.1",
+    "typescript": "5.7.3",
+    "vite": "6.1.0"
+  },
+  "devDependencies": {
+    "@types/leaflet": "1.9.15",
+    "@types/react": "18.3.18",
+    "@types/react-dom": "18.3.5"
+  }
 }

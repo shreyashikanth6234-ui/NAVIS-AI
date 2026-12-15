@@ -97,7 +97,137 @@ export default function App() {
   const [destination, setDestination] = useState<Destination | null>(null);
   const [navigationSearchBusy, setNavigationSearchBusy] = useState(false);
 const [destinationVoiceActive, setDestinationVoiceActive] = useState(false);
-  // WALKING ROUTE STATE
+// HEY NAVIS WAKE WORD
+const [wakeEnabled, setWakeEnabled] = useState(false);
+const wakeEnabledRef = useRef(false);
+const wakeRecognitionRef = useRef<any>(null);
+const wakeTriggeredRef = useRef(false);
+
+// START HEY NAVIS LISTENER
+function startWakeWordListening() {
+  const Speech: any =
+    (window as any).SpeechRecognition ||
+    (window as any).webkitSpeechRecognition;
+
+  if (!Speech) {
+    setError('Wake-word listening requires Chrome or Edge.');
+    return;
+  }
+
+  wakeEnabledRef.current = true;
+  setWakeEnabled(true);
+  wakeTriggeredRef.current = false;
+
+ 
+const recognition = new Speech();
+
+recognition.lang =
+  language === 'hi' ? 'hi-IN' :
+  language === 'bn' ? 'bn-IN' : 'en-IN';
+
+recognition.continuous = false;
+recognition.interimResults = true;
+recognition.maxAlternatives = 1;
+
+setError('Starting microphone...');
+
+recognition.onstart = () => {
+  setError('Microphone active. Please speak now.');
+};
+
+recognition.onresult = (e: any) => {
+  const transcript = Array.from(e.results)
+    .map((result: any) => result[0].transcript)
+    .join(' ')
+    .trim();
+
+  if (transcript) {
+    setMsg(transcript);
+    setError('Speech detected successfully!');
+  }
+};
+
+recognition.onerror = (e: any) => {
+  setError(`Speech recognition error: ${e.error}`);
+};
+
+recognition.onend = () => {
+  setError((previous: string) =>
+    previous === 'Speech detected successfully!'
+      ? previous
+      : 'Listening stopped. Please try again.'
+  );
+};
+
+try {
+  recognition.start();
+} catch (e: any) {
+  setError(`Could not start microphone: ${e.message}`);
+  wakeEnabledRef.current = false;
+  setWakeEnabled(false);
+}
+}
+
+// LISTEN FOR COMMAND AFTER HEY NAVIS
+function listenForNavisCommand() {
+  if (!wakeEnabledRef.current) return;
+
+  const Speech: any =
+    (window as any).SpeechRecognition ||
+    (window as any).webkitSpeechRecognition;
+
+  const commandRecognition = new Speech();
+
+  commandRecognition.lang =
+    language === 'hi' ? 'hi-IN' :
+    language === 'bn' ? 'bn-IN' : 'en-IN';
+
+  commandRecognition.continuous = false;
+  commandRecognition.interimResults = false;
+
+  commandRecognition.onresult = (event: any) => {
+    const command = event.results[0][0].transcript.trim();
+
+    if (command) {
+      void send(command);
+    }
+  };
+
+  commandRecognition.onerror = (event: any) => {
+    if (event.error !== 'no-speech' && event.error !== 'aborted') {
+      setError(`Command recognition error: ${event.error}`);
+    }
+  };
+
+  commandRecognition.onend = () => {
+    if (wakeEnabledRef.current) {
+      startWakeWordListening();
+    }
+  };
+
+  try {
+    commandRecognition.start();
+  } catch {
+    if (wakeEnabledRef.current) {
+      startWakeWordListening();
+    }
+  }
+}
+
+// STOP HEY NAVIS LISTENER
+function stopWakeWordListening() {
+  wakeEnabledRef.current = false;
+  wakeTriggeredRef.current = false;
+  setWakeEnabled(false);
+
+  if (wakeRecognitionRef.current) {
+    wakeRecognitionRef.current.onend = null;
+    wakeRecognitionRef.current.stop();
+    wakeRecognitionRef.current = null;
+  }
+}
+
+// WALKING ROUTE STATE
   const [routeData, setRouteData] = useState<NavigationRoute | null>(null);
   const [routeBusy, setRouteBusy] = useState(false);
     // VOICE DESTINATION SEARCH
@@ -339,16 +469,105 @@ const [destinationVoiceActive, setDestinationVoiceActive] = useState(false);
     }
   }
 
+
+// GET FRESH GPS LOCATION AND READABLE PLACE
+async function getCurrentPlace(): Promise<string> {
+  if (!navigator.geolocation) {
+    throw new Error('GPS is unavailable in this browser.');
+  }
+
+  const position = await new Promise<GeolocationPosition>(
+    (resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(
+        resolve,
+        reject,
+        {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 0,
+        }
+      );
+    }
+  );
+
+  const lat = position.coords.latitude;
+  const lon = position.coords.longitude;
+
+  // Save the fresh GPS location
+  const location = await request('/api/location/update', {
+    method: 'POST',
+    body: JSON.stringify({
+      latitude: lat,
+      longitude: lon,
+      accuracy: position.coords.accuracy,
+      source: 'browser',
+      mode: 'real',
+      speed: position.coords.speed,
+    }),
+  });
+
+  setLoc(location);
+  setDemo(false);
+  setRouteData(null);
+  setError('');
+
+  // Convert GPS coordinates into a readable address
+  const place = await request(
+    `/api/location/reverse?lat=${lat}&lon=${lon}`
+  );
+
+  if (place.status !== 'success' || !place.display_name) {
+    throw new Error('Your GPS location was found, but the place name could not be identified.');
+  }
+
+  return place.display_name;
+}
+
   // ASSISTANT MESSAGE
-  async function send() {
-    if (!msg.trim()) return;
+  
+async function send(command?: string) {
+  const text = (command ?? msg).trim();
+  if (!text) return;
 
-    const text = msg;
-    setMsg('');
-    setChat((c) => [...c, { role: 'user', text }]);
-    setBusy(true);
+  setMsg('');
+  setChat((c) => [...c, { role: 'user', text }]);
+  setBusy(true);
 
-    try {
+  const isLocationQuestion =
+    /\b(where am i|where are we|what is my current location|tell me my current location|current location|my location)\b/i.test(text);
+
+  try {
+    if (isLocationQuestion) {
+      try {
+        const place = await getCurrentPlace();
+
+        const reply =
+          language === 'hi'
+            ? `आप इस स्थान के पास हैं: ${place}`
+            : language === 'bn'
+              ? `আপনি এই স্থানের কাছে আছেন: ${place}`
+              : `You are near: ${place}`;
+
+        setChat((c) => [...c, { role: 'assistant', text: reply }]);
+        speak(reply);
+      } catch (e: any) {
+        const reply =
+          e?.code === 1
+            ? language === 'hi'
+              ? 'कृपया NAVIS को स्थान की अनुमति दें।'
+              : language === 'bn'
+                ? 'অনুগ্রহ করে NAVIS-কে অবস্থানের অনুমতি দিন।'
+                : 'Please allow NAVIS to access your location.'
+            : language === 'hi'
+              ? 'मैं अभी आपका स्थान पता नहीं कर पा रहा हूँ।'
+              : language === 'bn'
+                ? 'আমি এখন আপনার অবস্থান খুঁজে পাচ্ছি না।'
+                : `I couldn't determine your location. ${e.message || ''}`;
+
+        setChat((c) => [...c, { role: 'assistant', text: reply }]);
+        speak(reply);
+      }
+    } else {
       const d = await request('/api/assistant/message', {
         method: 'POST',
         body: JSON.stringify({ message: text, language }),
@@ -360,18 +579,20 @@ const [destinationVoiceActive, setDestinationVoiceActive] = useState(false);
       ]);
 
       speak(d.reply);
-    } catch (e: any) {
-      setChat((c) => [
-        ...c,
-        {
-          role: 'assistant',
-          text: `I couldn't reach the service: ${e.message}`,
-        },
-      ]);
-    } finally {
-      setBusy(false);
     }
+  } catch (e: any) {
+    setChat((c) => [
+      ...c,
+      {
+        role: 'assistant',
+        text: `I couldn't reach the service: ${e.message}`,
+      },
+    ]);
+  } finally {
+    setBusy(false);
   }
+}
+
 
   // START LIVE GPS VOICE NAVIGATION
   function startVoiceNavigation() {
@@ -652,6 +873,13 @@ const [destinationVoiceActive, setDestinationVoiceActive] = useState(false);
   // STOP GPS TRACKING WHEN APP COMPONENT UNMOUNTS
   useEffect(() => {
     return () => {
+        wakeEnabledRef.current = false;
+
+if (wakeRecognitionRef.current) {
+  wakeRecognitionRef.current.onend = null;
+  wakeRecognitionRef.current.stop();
+  wakeRecognitionRef.current = null;
+}
       voiceRunRef.current = false;
 
       if (gpsWatchIdRef.current !== null) {
@@ -1458,6 +1686,23 @@ const [destinationVoiceActive, setDestinationVoiceActive] = useState(false);
                 <Mic />
                 Start listening
               </button>
+              <button
+  className="primary"
+  onClick={startWakeWordListening}
+  disabled={wakeEnabled}
+>
+  <Mic />
+  {wakeEnabled ? 'Hey NAVIS is Active' : 'Enable Hey NAVIS'}
+</button>
+
+<button
+  className="secondary"
+  onClick={stopWakeWordListening}
+  disabled={!wakeEnabled}
+>
+  <Square size={16} />
+  Disable Hey NAVIS
+</button>
 
               <button
                 className="secondary"
@@ -1515,7 +1760,7 @@ const [destinationVoiceActive, setDestinationVoiceActive] = useState(false);
                 <button
                   className="primary icon-btn"
                   disabled={busy}
-                  onClick={send}
+                  onClick={() => send()}
                 >
                   <Send size={18} />
                 </button>
