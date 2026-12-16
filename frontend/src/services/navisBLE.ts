@@ -27,9 +27,9 @@
 }
 
 const DEVICE_NAME = "NAVISAFE-ESP32";
-const SERVICE_UUID = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
-const TX_UUID = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E";
-const RX_UUID = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E";
+const SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+const TX_UUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+const RX_UUID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
 
 type TelemetryHandler = (data: SensorData) => void;
 type StatusHandler = (connected: boolean) => void;
@@ -146,3 +146,4 @@ export async function connectNAVIS(
     throw error;
   }
 }
+
