@@ -967,6 +967,47 @@ if (wakeRecognitionRef.current) {
     }
   }
 
+  function speakCaneDistances() {
+    if (!caneConnected || !caneData) {
+      speak(
+        language === 'hi'
+          ? 'कृपया पहले NAVIS केन कनेक्ट करें।'
+          : language === 'bn'
+            ? 'অনুগ্রহ করে প্রথমে NAVIS cane সংযোগ করুন।'
+            : 'Please connect the NAVIS cane first.'
+      );
+      return;
+    }
+
+    const directions = ['Front', 'Left', 'Right'];
+
+    const readings = directions.map((direction, index) => {
+      const valid = caneData.ultrasonic_valid[index];
+      const distance = caneData.ultrasonic_cm[index];
+
+      if (
+        valid &&
+        typeof distance === 'number' &&
+        Number.isFinite(distance) &&
+        distance >= 0
+      ) {
+        return `${direction}: ${distance.toFixed(1)} centimeters`;
+      }
+
+      return `${direction}: no valid reading`;
+    });
+
+    const message =
+      language === 'hi'
+        ? `दूरी की जानकारी। ${readings.join('. ')}`
+        : language === 'bn'
+          ? `দূরত্বের তথ্য। ${readings.join('. ')}`
+          : `Ultrasonic distance readings. ${readings.join('. ')}.`;
+
+    speak(message);
+  }
+
+
   // EMERGENCY SOS
   async function sos() {
     if (
@@ -2013,6 +2054,15 @@ if (wakeRecognitionRef.current) {
               <button className="secondary" onClick={() => sendCaneCommand('PING')} disabled={!caneConnected}>
                 Test connection (PING)
               </button>
+
+              <button
+                className="secondary"
+                onClick={speakCaneDistances}
+                disabled={!caneConnected || !caneData}
+              >
+                <Play size={16} />
+                Speak distances
+              </button>
             </div>
 
             <div className="stat-grid compact">
@@ -2262,3 +2312,4 @@ function SafeZones() {
     </div>
   );
 }
+
