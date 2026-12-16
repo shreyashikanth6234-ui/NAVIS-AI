@@ -26,6 +26,7 @@ import {
 
 import LocationMap from './LocationMap';
 import { buildSosMessage, openSmsComposer } from './utils/sosSms';
+import { connectNAVIS, type SensorData } from './services/navisBLE';
 
 interface User {
   id: number;
@@ -335,10 +336,64 @@ function stopWakeWordListening() {
   const [error, setError] = useState('');
   const [events, setEvents] = useState<any[]>([]);
 
+  // NAVISAFE ESP32 BLE state
+  const [caneConnected, setCaneConnected] = useState(false);
+  const [caneConnecting, setCaneConnecting] = useState(false);
+  const [caneData, setCaneData] = useState<SensorData | null>(null);
+  const caneConnectionRef = useRef<Awaited<ReturnType<typeof connectNAVIS>> | null>(null);
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+
+  // CONNECT TO THE PHYSICAL NAVISAFE ESP32 USING CHROME WEB BLUETOOTH
+  async function connectCane() {
+    if (caneConnecting || caneConnected) return;
+    setCaneConnecting(true);
+    setError('');
+    try {
+      const connection = await connectNAVIS(
+        (reading) => setCaneData(reading),
+        (connected) => {
+          setCaneConnected(connected);
+          if (!connected) {
+            caneConnectionRef.current = null;
+          }
+        }
+      );
+      caneConnectionRef.current = connection;
+      setCaneConnected(true);
+      setError('NAVISAFE-ESP32 connected. Live sensor data is arriving.');
+    } catch (e: any) {
+      setCaneConnected(false);
+      setError(e?.message || 'Could not connect to NAVISAFE-ESP32.');
+    } finally {
+      setCaneConnecting(false);
+    }
+  }
+
+  async function disconnectCane() {
+    try {
+      await caneConnectionRef.current?.disconnect();
+    } catch (e: any) {
+      setError(`BLE disconnect issue: ${e.message}`);
+    }
+    caneConnectionRef.current = null;
+    setCaneConnected(false);
+  }
+
+  async function sendCaneCommand(command: 'PING' | 'SOS_CLEAR') {
+    try {
+      if (!caneConnectionRef.current) {
+        throw new Error('Connect the cane first.');
+      }
+      await caneConnectionRef.current.writeCommand(command);
+      setError(command === 'PING' ? 'PING command sent to cane.' : 'SOS_CLEAR command sent to cane.');
+    } catch (e: any) {
+      setError(e.message || 'Could not send command to the cane.');
+    }
+  }
 
   useEffect(() => {
     if (token) load();
@@ -543,9 +598,9 @@ async function send(command?: string) {
 
         const reply =
           language === 'hi'
-            ? `आप इस स्थान के पास हैं: ${place}`
+            ? `à¤†à¤ª à¤‡à¤¸ à¤¸à¥à¤¥à¤¾à¤¨ à¤•à¥‡ à¤ªà¤¾à¤¸ à¤¹à¥ˆà¤‚: ${place}`
             : language === 'bn'
-              ? `আপনি এই স্থানের কাছে আছেন: ${place}`
+              ? `à¦†à¦ªà¦¨à¦¿ à¦à¦‡ à¦¸à§à¦¥à¦¾à¦¨à§‡à¦° à¦•à¦¾à¦›à§‡ à¦†à¦›à§‡à¦¨: ${place}`
               : `You are near: ${place}`;
 
         setChat((c) => [...c, { role: 'assistant', text: reply }]);
@@ -554,14 +609,14 @@ async function send(command?: string) {
         const reply =
           e?.code === 1
             ? language === 'hi'
-              ? 'कृपया NAVIS को स्थान की अनुमति दें।'
+              ? 'à¤•à¥ƒà¤ªà¤¯à¤¾ NAVIS à¤•à¥‹ à¤¸à¥à¤¥à¤¾à¤¨ à¤•à¥€ à¤…à¤¨à¥à¤®à¤¤à¤¿ à¤¦à¥‡à¤‚à¥¤'
               : language === 'bn'
-                ? 'অনুগ্রহ করে NAVIS-কে অবস্থানের অনুমতি দিন।'
+                ? 'à¦…à¦¨à§à¦—à§à¦°à¦¹ à¦•à¦°à§‡ NAVIS-à¦•à§‡ à¦…à¦¬à¦¸à§à¦¥à¦¾à¦¨à§‡à¦° à¦…à¦¨à§à¦®à¦¤à¦¿ à¦¦à¦¿à¦¨à¥¤'
                 : 'Please allow NAVIS to access your location.'
             : language === 'hi'
-              ? 'मैं अभी आपका स्थान पता नहीं कर पा रहा हूँ।'
+              ? 'à¤®à¥ˆà¤‚ à¤…à¤­à¥€ à¤†à¤ªà¤•à¤¾ à¤¸à¥à¤¥à¤¾à¤¨ à¤ªà¤¤à¤¾ à¤¨à¤¹à¥€à¤‚ à¤•à¤° à¤ªà¤¾ à¤°à¤¹à¤¾ à¤¹à¥‚à¤à¥¤'
               : language === 'bn'
-                ? 'আমি এখন আপনার অবস্থান খুঁজে পাচ্ছি না।'
+                ? 'à¦†à¦®à¦¿ à¦à¦–à¦¨ à¦†à¦ªà¦¨à¦¾à¦° à¦…à¦¬à¦¸à§à¦¥à¦¾à¦¨ à¦–à§à¦à¦œà§‡ à¦ªà¦¾à¦šà§à¦›à¦¿ à¦¨à¦¾à¥¤'
                 : `I couldn't determine your location. ${e.message || ''}`;
 
         setChat((c) => [...c, { role: 'assistant', text: reply }]);
@@ -873,6 +928,9 @@ async function send(command?: string) {
   // STOP GPS TRACKING WHEN APP COMPONENT UNMOUNTS
   useEffect(() => {
     return () => {
+        // Close BLE cleanly when the NAVIS page is unloaded.
+        void caneConnectionRef.current?.disconnect();
+        caneConnectionRef.current = null;
         wakeEnabledRef.current = false;
 
 if (wakeRecognitionRef.current) {
@@ -1190,7 +1248,7 @@ if (wakeRecognitionRef.current) {
             {error}
 
             <button onClick={() => setError('')}>
-              ×
+              Ã—
             </button>
           </div>
         )}
@@ -1240,7 +1298,7 @@ if (wakeRecognitionRef.current) {
                 }
                 detail={
                   loc
-                    ? `Accuracy ±${Math.round(loc.accuracy)} m`
+                    ? `Accuracy Â±${Math.round(loc.accuracy)} m`
                     : 'Start simulation or allow GPS'
                 }
                 icon={<MapPin />}
@@ -1248,8 +1306,8 @@ if (wakeRecognitionRef.current) {
 
               <Stat
                 title="Cane Device"
-                value="Not connected"
-                detail="Hardware integration pending"
+                value={caneConnected ? 'Connected' : 'Not connected'}
+                detail={caneData ? (caneData.local_alert ? 'Cane alert active' : 'Live ESP32 telemetry') : 'Connect NAVISAFE-ESP32 in Device'}
                 icon={<Radio />}
               />
 
@@ -1457,7 +1515,7 @@ if (wakeRecognitionRef.current) {
                           <strong>GPS Accuracy:</strong>{' '}
                           {gpsAccuracy === null
                             ? 'Acquiring GPS...'
-                            : `±${Math.round(gpsAccuracy)} metres`}
+                            : `Â±${Math.round(gpsAccuracy)} metres`}
                         </p>
 
                         <p>
@@ -1639,8 +1697,8 @@ if (wakeRecognitionRef.current) {
                   }
                 >
                   <option value="en">English</option>
-                  <option value="hi">हिन्दी (Hindi)</option>
-                  <option value="bn">বাংলা (Bengali)</option>
+                  <option value="hi">à¤¹à¤¿à¤¨à¥à¤¦à¥€ (Hindi)</option>
+                  <option value="bn">à¦¬à¦¾à¦‚à¦²à¦¾ (Bengali)</option>
                 </select>
               </label>
 
@@ -1922,7 +1980,7 @@ if (wakeRecognitionRef.current) {
           </div>
         )}
 
-        {/* DEVICE */}
+        {/* DEVICE - LIVE ESP32 BLE MONITOR */}
         {page === 'Device' && (
           <div className="panel device-panel">
             <div className="device-art">
@@ -1932,35 +1990,109 @@ if (wakeRecognitionRef.current) {
             <h2>NAVIS Cane Prototype</h2>
 
             <span className="mode-tag">
-              SIMULATION / HARDWARE NOT CONNECTED
+              {caneConnected ? 'BLUETOOTH CONNECTED' : 'BLUETOOTH NOT CONNECTED'}
             </span>
 
             <p>
-              Device telemetry such as battery, sensor status,
-              obstacle alerts and GSM connectivity is unavailable
-              until hardware is integrated.
+              {caneConnected
+                ? 'NAVISAFE-ESP32 is connected. Sensor values below update when telemetry is received.'
+                : 'Connect your physical NAVISAFE-ESP32 cane using Chrome Bluetooth to view live sensor telemetry.'}
             </p>
+
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', margin: '16px 0' }}>
+              {!caneConnected ? (
+                <button className="primary" onClick={connectCane} disabled={caneConnecting}>
+                  <Radio size={16} />
+                  {caneConnecting ? 'Connecting...' : 'Connect NAVIS Cane'}
+                </button>
+              ) : (
+                <button className="secondary" onClick={disconnectCane}>
+                  <Square size={16} /> Disconnect Cane
+                </button>
+              )}
+              <button className="secondary" onClick={() => sendCaneCommand('PING')} disabled={!caneConnected}>
+                Test connection (PING)
+              </button>
+            </div>
 
             <div className="stat-grid compact">
               <Stat
                 title="Connectivity"
-                value="Offline"
-                detail="No ESP32 connected"
+                value={caneConnected ? 'Online' : 'Offline'}
+                detail={caneData ? `Device: ${caneData.device_id}` : 'NAVISAFE-ESP32'}
                 icon={<Radio />}
               />
-
               <Stat
-                title="Battery"
-                value="Unavailable"
-                detail="No physical battery data"
+                title="Obstacle status"
+                value={caneData ? (caneData.obstacle ? 'Detected' : 'Clear') : 'Waiting'}
+                detail="Ultrasonic sensors"
+                icon={<AlertTriangle />}
+              />
+              <Stat
+                title="Water detection"
+                value={caneData ? (caneData.water_detected ? 'Detected' : 'Not detected') : 'Waiting'}
+                detail={caneData ? `Raw: ${caneData.water_raw}` : 'Water sensor'}
                 icon={<Activity />}
+              />
+              <Stat
+                title="Ground change"
+                value={caneData ? (caneData.ground_alert ? 'Alert' : 'Normal') : 'Waiting'}
+                detail={caneData && caneData.tof_ok ? `${caneData.tof_mm} mm` : 'ToF unavailable'}
+                icon={<Compass />}
+              />
+              <Stat
+                title="SOS button"
+                value={caneData ? (caneData.sos ? 'PRESSED' : 'Inactive') : 'Waiting'}
+                detail="Physical ESP32 button state"
+                icon={<ShieldAlert />}
+              />
+              <Stat
+                title="Local cane alert"
+                value={caneData ? (caneData.local_alert ? 'ACTIVE' : 'Inactive') : 'Waiting'}
+                detail="Buzzer/vibration status flag"
+                icon={<AlertTriangle />}
               />
             </div>
 
-            <button className="secondary" onClick={simStart}>
-              <Play />
-              Start demo data
-            </button>
+            <div className="panel" style={{ marginTop: 16 }}>
+              <h3>Ultrasonic distances</h3>
+              <div className="stat-grid compact">
+                {(['Front', 'Left', 'Right'] as const).map((direction, index) => {
+                  const valid = !!caneData?.ultrasonic_valid[index];
+                  const distance = caneData?.ultrasonic_cm[index];
+                  return (
+                    <Stat
+                      key={direction}
+                      title={direction}
+                      value={valid && typeof distance === 'number' && distance >= 0 ? `${distance.toFixed(1)} cm` : 'No valid reading'}
+                      detail="HC-SR04"
+                      icon={<Navigation />}
+                    />
+                  );
+                })}
+              </div>
+              <h3>Motion sensor (MPU6050)</h3>
+              <p>
+                {caneData?.mpu_ok
+                  ? `Acceleration: ${caneData.accel_m_s2.map((v) => v.toFixed(2)).join(', ')} m/sÂ² | Gyroscope: ${caneData.gyro_rad_s.map((v) => v.toFixed(2)).join(', ')} rad/s`
+                  : 'Waiting for valid MPU6050 data.'}
+              </p>
+              <p className="muted">
+                {caneData ? `Last ESP32 packet: ${caneData.timestamp_ms} ms after boot` : 'No telemetry received yet.'}
+              </p>
+            </div>
+
+            {caneData?.sos && (
+              <div className="error-banner" role="alert">
+                <AlertTriangle size={16} />
+                Physical SOS button is active. Follow your emergency workflow and confirm before clearing it.
+                <button onClick={() => sendCaneCommand('SOS_CLEAR')}>Clear SOS</button>
+              </div>
+            )}
+
+            <p className="muted">
+              Battery percentage and GPS are not sent by this ESP32 firmware. GPS remains browser/phone-based. Local buzzer and vibration alerts must work without BLE or internet.
+            </p>
           </div>
         )}
 
